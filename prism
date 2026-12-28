@@ -2,7 +2,7 @@
 # prism start | stop | toggle <apps|projects|games|clips|wallpaper|calendar|music|audio|system|notifs|power> | screenshot | game | state | files [folder] | terminal [folder] [command] | drop | effects [light|edges|ripple|bars|icons|mono] [on|off|toggle] | snap <left|right> | lock | sleep | session | greeter
 set -euo pipefail
 D="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
-if [ -d "$D/.toolchain" ]; then QS="$D/.toolchain/quickshell/bin/quickshell" NIRI="$D/.toolchain/niri/bin"
+if [ -d "$D/.toolchain" ]; then export PRISM_DEV=1; QS="$D/.toolchain/quickshell/bin/quickshell" NIRI="$D/.toolchain/niri/bin"
 else QS="$D/bin/quickshell" NIRI="$D/bin"; fi
 # X11 only; on Wayland the compositor paces the frames. NVIDIA: sleep instead of spinning on vsync, never take G-SYNC from a game, one queued frame.
 gpu() { export __GL_YIELD=USLEEP __GL_GSYNC_ALLOWED=0 __GL_VRR_ALLOWED=0 __GL_MaxFramesAllowed=1; }
@@ -35,6 +35,7 @@ screenshot|game|state) exec "$QS" ipc -p "$D/shell" call prism "$1" ;;
 terminal)
   dir="$(realpath -- "${2:-$HOME}")"; shift $(( $# > 2 ? 2 : $# ))
   g="$(command -v ghostty || echo /snap/bin/ghostty)"
+  [ -x "$g" ] || ! command -v foot > /dev/null || exec foot --app-id="dev.prism.$([ -n "${PRISM_DROP:-}" ] && echo drop || echo terminal)" --working-directory="$dir" "$@"
   [ -x "$g" ] || exec gnome-terminal --window --working-directory="$dir" ${1:+-- "$@"}
   look="--class=dev.prism.terminal"; [ -z "${PRISM_DROP:-}" ] || look="--class=dev.prism.drop --window-decoration=none"
   exec "$g" --config-default-files=false --config-file="$D/session/ghostty/config" $look --gtk-single-instance=false --working-directory="$dir" ${1:+-e "$@"} ;;
@@ -63,7 +64,7 @@ greeter)
   # The greeter account has no home directory.
   export HOME="${XDG_RUNTIME_DIR:-/tmp}"
   [ -f "$D/greeter/avatar" ] && export PRISM_AVATAR="$D/greeter/avatar"
-  export PRISM_USER="$(cat "$D/greeter/user")" QT_QPA_PLATFORM=wayland XDG_CACHE_HOME="${XDG_RUNTIME_DIR:-/tmp}/prism-greeter"
+  export PRISM_USERS="$("$D/greeter/choices" users "$(cat "$D/greeter/user")")" PRISM_SESSIONS="$("$D/greeter/choices" sessions)" QT_QPA_PLATFORM=wayland XDG_CACHE_HOME="${XDG_RUNTIME_DIR:-/tmp}/prism-greeter"
   # If the graphical greeter cannot run, leave a text login instead of a black screen.
   "$NIRI/niri" -c "$D/greeter/niri.kdl" || exec agreety --cmd "$D/prism session" ;;
 *) sed -n 2p "$0"; exit 1 ;;

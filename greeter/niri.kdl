@@ -2,7 +2,7 @@ input { keyboard { numlock; }; }
 hotkey-overlay { skip-at-startup; }
 cursor { xcursor-size 24; }
 layout { background-color "#0b0b12"; }
-// Your monitors and keyboard, copied from ~/.config/prism/niri.kdl by package.sh.
+// Your monitors and keyboard, copied from ~/.config/prism/niri.kdl by install.sh.
 include optional=true "local.kdl"
 // Quickshell exits once greetd accepts the session, and niri leaves with it.
 spawn-at-startup "sh" "-c" "\"$PRISM_QS\" -p \"$PRISM_GREETER\"; niri msg action quit --skip-confirmation"

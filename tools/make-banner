@@ -1,0 +1,22 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# dependencies = ["pillow"]
+# ///
+"""docs/prism.png, painted by the installer's own prism (session/prism-light)."""
+import os
+from pathlib import Path
+from PIL import Image, ImageDraw, ImageFont
+ROOT = Path(__file__).resolve().parent.parent; PIXEL = 4
+os.get_terminal_size = lambda *_: os.terminal_size((190, 200))
+code = (ROOT / "session/prism-light").read_text().split("# Two pixels across")[0].replace("BACK = background()", "BACK = [11, 11, 18]"); art = {}; exec(code, art)
+W, H, sample = art["W"], art["H"], art["sample"]; pad = 6; import math
+image = Image.new("RGB", (2 * W, 2 * (H + pad)), (11, 11, 18))
+for y in range(2 * H):
+    for x in range(2 * W):
+        parts = [sample((x / 2 + i, y / 2 + j)) for i in (.12, .38) for j in (.12, .38)]
+        c = [sum(s[0][n] + s[1][n] for s in parts) / 4 for n in range(3)]
+        if max(c) > .1: image.putpixel((x, y + pad), tuple(int(b + (255 - b) * (1 - math.exp(-1.6 * v))) for b, v in zip((11, 11, 18), c)))
+draw = ImageDraw.Draw(image); draw.fontmode = "1"; font = ImageFont.truetype(str(ROOT / "greeter/fonts/InterDisplay-Bold.otf"), 34); x = 218
+for letter in "PRISM": draw.text((x, 6), letter, font=font, fill=(238, 240, 255)); x += font.getlength(letter) + 7
+image = image.resize((image.width * PIXEL, image.height * PIXEL), Image.NEAREST)
+mask = Image.new("L", image.size); ImageDraw.Draw(mask).rounded_rectangle((0, 0, image.width - 1, image.height - 1), 40, fill=255); image.putalpha(mask); image.save(ROOT / "docs/prism.png", optimize=True); print(image.size)

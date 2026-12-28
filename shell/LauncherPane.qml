@@ -56,7 +56,7 @@ Column {
     Process {
         id: find
         property string query
-        command: ["timeout", "3", "fdfind", "--fixed-strings", "--ignore-case", "--type", "f", "--type", "d", "--max-results", "5", "--exclude", "node_modules", "--exclude", "target", "--", query, Quickshell.env("HOME"), ...(Quickshell.env("PRISM_SEARCH") || "").split(":").filter(d => d)]
+        command: ["sh", "-c", 'f=$(command -v fdfind || command -v fd) && exec timeout 3 "$f" "$@"', "sh", "--fixed-strings", "--ignore-case", "--type", "f", "--type", "d", "--max-results", "5", "--exclude", "node_modules", "--exclude", "target", "--", query, Quickshell.env("HOME"), ...(Quickshell.env("PRISM_SEARCH") || "").split(":").filter(d => d)]
         stdout: StdioCollector {
             onStreamFinished: if (find.query === root.query) root.files = text.split("\n").filter(p => p).map(p => {
                 const path = p.replace(/\/$/, "")

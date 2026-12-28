@@ -7,6 +7,8 @@ import Quickshell.Widgets
 
 ShellRoot {
     id: root
+    // Reload on save while working on Prism; an installed copy ignores its own updates until you log in again.
+    Binding { target: Quickshell; property: "watchFiles"; value: !!Quickshell.env("PRISM_DEV") }
     readonly property var screen: Quickshell.screens.find(s => s.name.startsWith("DP")) ?? Quickshell.screens[0]
     // GNOME draws its own 34px bar; the notch hangs from it.
     readonly property int topInset: Session.full ? 0 : 34

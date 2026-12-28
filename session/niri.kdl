@@ -85,7 +85,7 @@ environment {
     QT_QPA_PLATFORM "wayland;xcb"
 }
 spawn-at-startup "prism" "start"
-spawn-at-startup "sh" "-c" "for p in /usr/libexec /usr/lib/policykit-1-gnome; do [ -x $p/polkit-gnome-authentication-agent-1 ] && exec $p/polkit-gnome-authentication-agent-1; done"
+spawn-at-startup "sh" "-c" "for p in /usr/libexec /usr/lib/policykit-1-gnome /usr/lib/polkit-gnome /usr/lib/mate-polkit; do for a in gnome mate; do [ -x $p/polkit-$a-authentication-agent-1 ] && exec $p/polkit-$a-authentication-agent-1; done; done"
 
 binds {
     Mod+A repeat=false { spawn "prism" "toggle" "apps"; }

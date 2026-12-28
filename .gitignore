@@ -6,3 +6,4 @@ dist/
 session/icons/
 shell/PrismIcons.js
 greeter/fonts/icons.ttf
+prism-*.tar.xz

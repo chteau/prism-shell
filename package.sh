@@ -13,11 +13,13 @@ for f in dist/bin/quickshell dist/bin/niri; do "$PE" --set-rpath '$ORIGIN/../lib
 for f in dist/lib/*; do "$PE" --set-rpath '$ORIGIN' "$f"; done
 find dist/qt -name '*.so' | while read -r f; do "$PE" --set-rpath "\$ORIGIN/$(realpath --relative-to="$(dirname "$f")" dist/lib)" "$f"; done
 printf '[Paths]\nPrefix=../qt\n' > dist/bin/qt.conf
-# What makes this copy yours: the login screen's wallpaper, picture, name, monitors and keyboard.
-wall="$(gsettings get org.gnome.desktop.background picture-uri-dark 2>/dev/null | tr -d "'" | sed 's|file://||')" || true
-[ -f "$wall" ] || { wall=dist/greeter/plain.png; convert -size 1920x1080 gradient:'#2a1f45-#0b0b12' "$wall"; }
-session/soften "$wall" dist/greeter/wallpaper
-grep -E '^(input|output) .*\}$' "$HOME/.config/prism/niri.kdl" > dist/greeter/local.kdl 2>/dev/null || true
-for f in "$HOME/.face" "/var/lib/AccountsService/icons/$(id -un)"; do [ -f "$f" ] && cp "$f" dist/greeter/avatar && break; done
-id -un > dist/greeter/user
+# Compilers leave the builder's home folder in the programs: blank it, same length.
+HOME_BLANK="/home/$(printf '%*s' $((${#HOME} - 6)) '' | tr ' ' x)"; case $HOME in /home/*) sed -i "s|$HOME/|$HOME_BLANK/|g" dist/bin/{niri,quickshell,xwayland-satellite} ;; esac
+cp LICENSE README.md dist/; convert -size 1920x1080 gradient:'#2a1f45-#0b0b12' dist/greeter/plain.png
 du -sh dist
+# ./package.sh release: the archive that site/install.sh downloads.
+if [ "${1:-}" = release ]; then
+  v="$(sed -n 's/^VERSION=//p' site/install.sh)"; a="prism-$v-x86_64.tar.xz"
+  XZ_OPT='-9 -T0' tar cJf "$a" --owner=0 --group=0 --transform 's/^dist/prism/' dist
+  sed -i "s/^SHA256=.*/SHA256=$(sha256sum "$a" | cut -d' ' -f1)/" site/install.sh; ls -lh "$a"
+fi

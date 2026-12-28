@@ -6,12 +6,11 @@ import Quickshell.Wayland
 // Login screen. Runs inside its own niri, started by greetd as an unprivileged user.
 ShellRoot {
     id: root
-    readonly property string user: Quickshell.env("PRISM_USER")
-    readonly property var sessions: [
-        { name: "Prism", command: ["/opt/prism/prism", "session"] },
-        { name: "GNOME", command: ["env", "XDG_SESSION_TYPE=wayland", "XDG_CURRENT_DESKTOP=GNOME", "gnome-session", "--session=gnome"] },
-        { name: "GNOME on X11", command: ["env", "XDG_SESSION_TYPE=x11", "XDG_CURRENT_DESKTOP=GNOME", "startx", "/usr/bin/gnome-session", "--session=gnome"] }
-    ]
+    // Both lists come from greeter/choices.
+    readonly property var users: JSON.parse(Quickshell.env("PRISM_USERS") || "[]")
+    readonly property var sessions: JSON.parse(Quickshell.env("PRISM_SESSIONS") || "[]")
+    property int who: 0
+    readonly property string user: users[who]
     property int choice: 0
     property string error: ""
     property bool busy: false
@@ -51,10 +50,16 @@ ShellRoot {
                 anchors.fill: parent
                 main: win.main
                 picture: Quickshell.env("PRISM_WALLPAPER_SHARP")
-                user: root.user; avatar: Quickshell.env("PRISM_AVATAR") || ""
+                user: root.user; avatar: root.who ? "" : Quickshell.env("PRISM_AVATAR") || ""
                 busy: root.busy; error: root.error; hint: "Your password is required to log in"
                 onSubmit: text => root.submit(text)
                 Connections { target: root; function onRejected() { view.reject() } }
+                LoginLine {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: root.users.length > 1
+                    text: "Switch user"
+                    MouseArea { anchors { fill: parent; margins: -8 } onClicked: if (!root.busy) { root.who = (root.who + 1) % root.users.length; root.error = ""; view.refocus() } }
+                }
                 LoginLine {
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.sessions[root.choice].name

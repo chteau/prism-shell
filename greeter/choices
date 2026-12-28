@@ -1,0 +1,32 @@
+#!/usr/bin/python3 -I
+"""What the login screen offers. greeter/choices sessions | users <first user>: a JSON list."""
+import configparser, glob, json, os, pwd, shlex, shutil, sys
+
+def sessions():
+    found = {"Prism": ["/opt/prism/prism", "session"]}
+    for kind, folder in (("wayland", "wayland-sessions"), ("x11", "xsessions")):
+        for path in sorted(glob.glob(f"/usr/share/{folder}/*.desktop")):
+            file = configparser.RawConfigParser(strict=False); file.optionxform = str
+            try: file.read(path, encoding="utf-8"); entry = file["Desktop Entry"]; run = shlex.split(entry["Exec"])
+            except (configparser.Error, KeyError, ValueError, UnicodeDecodeError): continue
+            hidden = "true" in (entry.get("Hidden", "").lower(), entry.get("NoDisplay", "").lower())
+            if run and run[0] == "/opt/prism/prism": continue
+            if hidden or not run or not shutil.which(entry.get("TryExec", run[0])) or not shutil.which(run[0]): continue
+            if kind == "x11" and not shutil.which("startx"): continue
+            name = entry.get("Name", os.path.basename(path)[:-8])
+            if name in found:
+                if kind == "wayland": continue
+                name += " on X11"
+                if name in found: continue
+            desktop = ":".join(d for d in entry.get("DesktopNames", "").split(";") if d)
+            env = ["env", f"XDG_SESSION_TYPE={kind}"] + ([f"XDG_CURRENT_DESKTOP={desktop}"] if desktop else [])
+            # startx takes a program, not a name, and hands it the rest.
+            command = env + (["startx", shutil.which(run[0])] + run[1:] if kind == "x11" else run)
+            if command not in found.values(): found[name] = command
+    return [{"name": name, "command": command} for name, command in found.items()]
+
+def users(first):
+    people = [u.pw_name for u in pwd.getpwall() if 1000 <= u.pw_uid < 60000 and os.path.basename(u.pw_shell) not in ("nologin", "false", "")]
+    return sorted(people, key=lambda name: name != first) or [first]
+
+print(json.dumps(sessions() if sys.argv[1] == "sessions" else users(sys.argv[2])))

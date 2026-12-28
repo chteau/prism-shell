@@ -62,8 +62,7 @@ def sample(p):
         if p[0] > ENTER[0] - 1:
             off = min(segment(p, ENTER, leave(0)), segment(p, ENTER, leave(1)))
             t = band(lambda t: (lambda e: (e[0] - ENTER[0]) * (p[1] - ENTER[1]) - (e[1] - ENTER[1]) * (p[0] - ENTER[0]))(leave(t)))
-            power = 1.5 * (1 if 0 <= t <= 1 and way < 1 else cover(off - 0.7)); mix = soft(way * 1.1)
-            lit = [power * (1 - mix + mix * c) for c in ramp(t)]
+            lit = [(1.9 - 1.45 * soft(way * 1.15)) * (1 if 0 <= t <= 1 else cover(off - 0.7))] * 3 # still white, thinning as it spreads: it splits on the way out
     elif d[0] < 0 and p[0] > TOP[0]:
         t = band(lambda t: (lambda e, a: math.cos(a) * (p[1] - e[1]) - math.sin(a) * (p[0] - e[0]))(leave(t), angle(t)))
         start = leave(min(max(t, 0), 1)); far = beam + inside_length + math.dist(p, start); near = angle(0 if t < 0 else 1)
