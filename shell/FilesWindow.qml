@@ -268,7 +268,7 @@ FloatingWindow {
                 border { width: cell.chosen ? 1 : 0; color: Theme.tint(Theme.mauve, 0.40) }
             }
             FileIcon {
-                y: 14
+                y: 10
                 anchors.horizontalCenter: parent.horizontalCenter
                 folder: cell.modelData.dir; suffix: cell.modelData.suffix; path: cell.modelData.path
                 scale: area.pressed ? 0.95 : 1
@@ -276,7 +276,7 @@ FloatingWindow {
             }
             Label {
                 visible: win.renaming !== cell.modelData.path
-                y: 84; x: 10; width: parent.width - 20
+                y: 90; x: 10; width: parent.width - 20
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap; maximumLineCount: 2; lineHeight: 0.9
                 text: cell.modelData.name

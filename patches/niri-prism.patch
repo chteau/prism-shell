@@ -34,7 +34,7 @@ index 38440c9..28145c0 100644
          if let Some((mapped, _)) = self
              .niri
 diff --git a/src/layout/scrolling.rs b/src/layout/scrolling.rs
-index 007bcaf..0fcfcdf 100644
+index 007bcaf..c1e9351 100644
 --- a/src/layout/scrolling.rs
 +++ b/src/layout/scrolling.rs
 @@ -554,7 +554,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
@@ -59,10 +59,10 @@ index 007bcaf..0fcfcdf 100644
          true
      }
  
-+    pub fn is_active_maximized(&self) -> bool {
++    pub fn is_active_filling(&self) -> bool {
 +        self.columns
 +            .get(self.active_column_idx)
-+            .is_some_and(|col| col.sizing_mode().is_maximized())
++            .is_some_and(|col| !col.sizing_mode().is_normal())
 +    }
 +
      pub fn render_above_top_layer(&self) -> bool {
@@ -227,16 +227,16 @@ index 86c7eba..c82baf3 100644
              size.to_i32_round(),
              SizingMode::Maximized,
 diff --git a/src/layout/workspace.rs b/src/layout/workspace.rs
-index 49548a8..c569fa8 100644
+index 49548a8..d66cb92 100644
 --- a/src/layout/workspace.rs
 +++ b/src/layout/workspace.rs
 @@ -1680,6 +1680,12 @@ impl<W: LayoutElement> Workspace<W> {
      }
  
      pub fn is_floating_visible(&self) -> bool {
-+        // Prism: a maximized window you clicked is in front of the floating ones too. Focus that only
++        // Prism: a maximized or fullscreen window you clicked is in front of the floating ones too. Focus that only
 +        // followed the mouse there (NoButRaised) leaves them where they are.
-+        if self.floating_is_active == FloatingActive::No && self.scrolling.is_active_maximized() {
++        if self.floating_is_active == FloatingActive::No && self.scrolling.is_active_filling() {
 +            return false;
 +        }
 +
@@ -332,10 +332,10 @@ index 92a4056..f16ea43 100644
 +mod prism;
 diff --git a/src/tests/prism.rs b/src/tests/prism.rs
 new file mode 100644
-index 0000000..9e9ea83
+index 0000000..dad072b
 --- /dev/null
 +++ b/src/tests/prism.rs
-@@ -0,0 +1,122 @@
+@@ -0,0 +1,133 @@
 +use super::*;
 +use crate::layout::LayoutElement as _;
 +
@@ -435,6 +435,17 @@ index 0000000..9e9ea83
 +    assert_eq!(f.niri().layout.focus().unwrap().window, big);
 +    assert!(front(&mut f));
 +    f.niri_state().focus_window(&big);
++    assert!(!front(&mut f));
++    // Going fullscreen from there: the small one must not show while the view still moves.
++    f.client(id).window(&surface).set_fullscreen(None);
++    f.double_roundtrip(id);
++    assert!(!front(&mut f));
++    let window = f.client(id).window(&surface);
++    window.set_size(1920, 1080);
++    window.ack_last_and_commit();
++    f.double_roundtrip(id);
++    assert!(!front(&mut f));
++    f.niri_complete_animations();
 +    assert!(!front(&mut f));
 +}
 +

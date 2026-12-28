@@ -30,7 +30,8 @@ ShellRoot {
             if (responseRequired) { Greetd.respond(root.secret); root.secret = "" }
         }
         function onAuthFailure(message) { root.fail("Wrong password. Try again.") }
-        function onError(message) { root.fail(message) }
+        // After a wrong password, greetd also fails to close the attempt: nothing to tell.
+        function onError(message) { if (root.busy) root.fail(message) }
         function onReadyToLaunch() { Greetd.launch(root.sessions[root.choice].command) }
     }
 

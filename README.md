@@ -24,7 +24,7 @@ It replaces GNOME: a notch, a taskbar, notifications, desktop widgets, a lock sc
 - **One icon family**: glass app tiles with their colours splitting at the edges, folders, files, and a single set of lines for every toolbar. About 200 other apps get their logo in white, on glass in their own colour; any app Prism does not know keeps its own icon, on matching glass.
 - **A wallpaper like water**: the cursor leaves a wake that splits the light.
 - **Refraction**: windows open and close as red, green and blue light travelling apart.
-- **A drop-down terminal**, a wallpaper picker that recolours everything, a screenshot tool, a file manager, and a lock screen that survives its own crashes.
+- **A drop-down terminal**, a wallpaper picker that recolours everything, a screenshot and screen recording tool (videos are made small enough to send), a file manager, and a lock screen that survives its own crashes.
 
 Every effect has a switch in the system panel, or from a terminal:
 
@@ -90,7 +90,7 @@ Prism is a session of its own, not a theme: it sits next to KDE Plasma, GNOME or
 | `` Super+` `` (`Super+²` on AZERTY) | Drop-down terminal |
 | `Super+E` | Files |
 | `Super+L` | Lock |
-| `Super+Shift+S` or `Print` | Screenshot |
+| `Super+Shift+S` or `Print` | Screenshot or video of an area or the whole screen; again to stop a video |
 | `Super+Shift+W` | Wallpaper |
 | `F11` or `Super+Up` | Fill the screen, with a small gap |
 | `Super+F` | True fullscreen |

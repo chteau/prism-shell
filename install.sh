@@ -14,19 +14,19 @@ PREVIOUS=/etc/greetd/prism-previous # what the login screen was: its service, it
 # The same things under each distribution's names: what Prism runs on, then what the login screen needs.
 if command -v pacman > /dev/null; then
   get() { pacman -S --needed --noconfirm "$@"; }; STALE="If a download was not found, update first: sudo pacman -Syu"
-  NEEDS="swaylock polkit-gnome wl-clipboard fd imagemagick playerctl python libglvnd mesa xcb-util xcb-util-cursor xcb-util-wm xcb-util-image xcb-util-keysyms xcb-util-renderutil libxkbcommon-x11 libinput pipewire pango gtk3 libcups seatd xorg-xwayland glib2 gsettings-desktop-schemas gtk-update-icon-cache xdg-utils xdg-desktop-portal-gtk xdg-desktop-portal-gnome gnome-keyring"
+  NEEDS="swaylock polkit-gnome wl-clipboard wf-recorder ffmpeg libpulse libnotify fd imagemagick playerctl python libglvnd mesa xcb-util xcb-util-cursor xcb-util-wm xcb-util-image xcb-util-keysyms xcb-util-renderutil libxkbcommon-x11 libinput pipewire pango gtk3 libcups seatd xorg-xwayland glib2 gsettings-desktop-schemas gtk-update-icon-cache xdg-utils xdg-desktop-portal-gtk xdg-desktop-portal-gnome gnome-keyring"
   DOOR="greetd greetd-agreety xorg-xinit"
 elif command -v dnf > /dev/null; then
   get() { dnf install -y "$@"; }
-  NEEDS="swaylock mate-polkit wl-clipboard fd-find ImageMagick playerctl python3 libglvnd-opengl libglvnd-egl libglvnd-glx mesa-dri-drivers mesa-libgbm xcb-util xcb-util-cursor xcb-util-wm xcb-util-image xcb-util-keysyms xcb-util-renderutil libxkbcommon-x11 libwayland-cursor libwayland-egl libinput pipewire-libs pango gtk3 cups-libs xorg-x11-server-Xwayland glib2 gsettings-desktop-schemas gtk-update-icon-cache xdg-utils xdg-desktop-portal-gtk xdg-desktop-portal-gnome gnome-keyring gnome-keyring-pam"
+  NEEDS="swaylock mate-polkit wl-clipboard wf-recorder /usr/bin/ffmpeg pulseaudio-utils libnotify fd-find ImageMagick playerctl python3 libglvnd-opengl libglvnd-egl libglvnd-glx mesa-dri-drivers mesa-libgbm xcb-util xcb-util-cursor xcb-util-wm xcb-util-image xcb-util-keysyms xcb-util-renderutil libxkbcommon-x11 libwayland-cursor libwayland-egl libinput pipewire-libs pango gtk3 cups-libs xorg-x11-server-Xwayland glib2 gsettings-desktop-schemas gtk-update-icon-cache xdg-utils xdg-desktop-portal-gtk xdg-desktop-portal-gnome gnome-keyring gnome-keyring-pam"
   DOOR="greetd xorg-x11-xinit"
 elif command -v zypper > /dev/null; then
   get() { zypper --non-interactive install --no-recommends "$@"; }
-  NEEDS="swaylock polkit-gnome wl-clipboard fd ImageMagick playerctl python3 libglvnd Mesa-dri libgbm1 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 libgthread-2_0-0 libxcb-util1 libxcb-xkb1 libX11-xcb1 libxkbcommon-x11-0 libwayland-server0 libwayland-client0 libwayland-cursor0 libwayland-egl1 libinput10 libpipewire-0_3-0 libpango-1_0-0 libgtk-3-0 libcups2 xwayland glib2-tools gsettings-desktop-schemas gtk3-tools xdg-utils xdg-desktop-portal-gtk xdg-desktop-portal-gnome gnome-keyring gnome-keyring-pam"
+  NEEDS="swaylock polkit-gnome wl-clipboard wf-recorder ffmpeg pulseaudio-utils libnotify-tools fd ImageMagick playerctl python3 libglvnd Mesa-dri libgbm1 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 libgthread-2_0-0 libxcb-util1 libxcb-xkb1 libX11-xcb1 libxkbcommon-x11-0 libwayland-server0 libwayland-client0 libwayland-cursor0 libwayland-egl1 libinput10 libpipewire-0_3-0 libpango-1_0-0 libgtk-3-0 libcups2 xwayland glib2-tools gsettings-desktop-schemas gtk3-tools xdg-utils xdg-desktop-portal-gtk xdg-desktop-portal-gnome gnome-keyring gnome-keyring-pam"
   DOOR="greetd greetd-agreety xinit"
 elif command -v apt-get > /dev/null; then
   get() { apt-get install -y --no-install-recommends "$@"; } # recommended packages would bring all of GNOME; STALE="If a package was not found, refresh the list first: sudo apt update"
-  NEEDS="swaylock mate-polkit wl-clipboard fd-find imagemagick playerctl python3 libopengl0 libegl1 libgl1 libgl1-mesa-dri libgbm1 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 libxcb-util1 libxkbcommon-x11-0 libwayland-cursor0 libwayland-egl1 libinput10 libpipewire-0.3-0t64 libpangocairo-1.0-0 libgtk-3-0t64 libcups2t64 xwayland libglib2.0-bin gsettings-desktop-schemas gtk-update-icon-cache xdg-utils xdg-desktop-portal-gtk xdg-desktop-portal-gnome gnome-keyring libpam-gnome-keyring"
+  NEEDS="swaylock mate-polkit wl-clipboard wf-recorder ffmpeg pulseaudio-utils libnotify-bin fd-find imagemagick playerctl python3 libopengl0 libegl1 libgl1 libgl1-mesa-dri libgbm1 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 libxcb-util1 libxkbcommon-x11-0 libwayland-cursor0 libwayland-egl1 libinput10 libpipewire-0.3-0t64 libpangocairo-1.0-0 libgtk-3-0t64 libcups2t64 xwayland libglib2.0-bin gsettings-desktop-schemas gtk-update-icon-cache xdg-utils xdg-desktop-portal-gtk xdg-desktop-portal-gnome gnome-keyring libpam-gnome-keyring"
   DOOR="greetd xinit"
 else echo "Prism's installer knows apt, pacman, dnf and zypper, and found none of them."; exit 1; fi
 mkdir -p /usr/share/wayland-sessions /usr/share/applications /etc/systemd/user 2> /dev/null && [ -w /usr/share ] || { echo "/usr is read-only on this system, so Prism cannot be installed."; exit 1; }
@@ -99,6 +99,8 @@ add_login() {
   printf '[terminal]\nvt = 1\n\n[default_session]\ncommand = "/opt/prism/prism greeter"\nuser = "%s"\n' "$user" > /etc/greetd/config.toml
   # Some distributions keep the login rules in /usr/lib: never write a file here that lacks them.
   [ -f /etc/pam.d/greetd ] || [ ! -f /usr/lib/pam.d/greetd ] || cp /usr/lib/pam.d/greetd /etc/pam.d/greetd
+  # Pop!_OS has none at all.
+  if [ ! -f /etc/pam.d/greetd ] && [ -f /etc/pam.d/common-auth ]; then printf '@include common-auth\n@include common-account\n@include common-session\n@include common-password\n' > /etc/pam.d/greetd; fi
   if [ -f /etc/pam.d/greetd ] && ! grep -q pam_gnome_keyring /etc/pam.d/greetd; then printf 'auth optional pam_gnome_keyring.so\nsession optional pam_gnome_keyring.so auto_start\n' >> /etc/pam.d/greetd; fi
   ln -sfn "$unit" "$DM"; [ ! -e "$DEBIAN" ] || echo /usr/bin/greetd > "$DEBIAN"
   systemctl set-default graphical.target > /dev/null 2>&1; systemctl daemon-reload

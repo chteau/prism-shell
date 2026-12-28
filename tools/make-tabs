@@ -1,0 +1,36 @@
+#!/usr/bin/python3 -I
+"""shell/tabs: the notch's own icons. Cut glass on a 24 px grid: a lit body, shaded facets, clear holes.
+Each comes twice: <name>.svg at rest, <name>-on.svg with the light split through it."""
+from pathlib import Path
+OUT = Path(__file__).resolve().parent.parent / "shell/tabs"
+# name: (lit shapes, shaded facets, holes)
+R = lambda x, y, w, h, r=2: f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{r}"/>'
+P = lambda d: f'<path d="{d}"/>'
+C = lambda x, y, r: f'<circle cx="{x}" cy="{y}" r="{r}"/>'
+L = lambda d, w=2: f'<path d="{d}" fill="none" stroke="#000" stroke-width="{w}" stroke-linecap="round" stroke-linejoin="round"/>'
+ICONS = {
+    "apps": (P("M12 2.5L17 11H7Z") + R(3, 13, 8, 8, 2.2) + C(17.2, 17, 4.2), P("M12 2.5L17 11H12Z") + P("M10.36 13.64A2.2 2.2 0 0 1 11 15.2V18.8A2.2 2.2 0 0 1 8.8 21H5.2A2.2 2.2 0 0 1 3.64 20.36Z") + P("M20.17 14.03A4.2 4.2 0 0 1 14.23 19.97Z"), ""),
+    "projects": (P("M2.5 6.5A2 2 0 0 1 4.5 4.5H9L11.5 7H19.5A2 2 0 0 1 21.5 9V18A2 2 0 0 1 19.5 20H4.5A2 2 0 0 1 2.5 18Z"), P("M21.5 10.5V18A2 2 0 0 1 19.5 20H4.5A2 2 0 0 1 2.5 18V17.5Z"), ""),
+    "games": (P("M7.5 6H16.5C20 6 21.4 9.5 22 14.5C22.4 18 19.4 19.4 17.4 17L15.5 15H8.5L6.6 17C4.6 19.4 1.6 18 2 14.5C2.6 9.5 4 6 7.5 6Z"), P("M16.5 6C20 6 21.4 9.5 22 14.5C22.4 18 19.4 19.4 17.4 17L15.5 15H12V6Z"), L("M8 8.6V12.4M6.1 10.5H9.9", 1.7) + C(15, 11.7, 1.15) + C(17.6, 9.4, 1.15)),
+    "clips": (R(4, 4, 16, 18, 2.6) + R(8, 1.8, 8, 4.6, 1.6), P("M20 6V19.4A2.6 2.6 0 0 1 17.4 22H6.6A2.6 2.6 0 0 1 4.6 21.2Z"), L("M8 11H16M8 15.5H13", 1.8) + L("M7 7.6H17", 1.1)),
+    "wallpaper": (R(2.5, 4, 19, 16, 2.6), P("M2.5 17.4L8.5 11L13 15.6L16 12.8L21.5 17.8A2.4 2.4 0 0 1 18.9 20H5.1A2.6 2.6 0 0 1 2.5 17.4Z"), C(16.2, 8.6, 1.8)),
+    "calendar": (R(3, 4.5, 18, 17, 2.6) + R(6.6, 2, 2.4, 5, 1.2) + R(15, 2, 2.4, 5, 1.2), P("M21 10V18.9A2.6 2.6 0 0 1 18.4 21.5H5.6A2.6 2.6 0 0 1 3.6 20.6Z"), L("M3 9.6H21", 1.4) + R(6.6, 12.6, 4, 4, 1)),
+    "music": (P("M8.6 5.2L20.6 2.6V7.2L8.6 9.8Z") + R(8.6, 5.2, 2.2, 13, 0) + R(18.4, 3.4, 2.2, 12.6, 0) + C(7.2, 18.2, 3.6) + C(17, 16, 3.6), P("M20.6 2.6V7.2L8.6 9.8Z") + P("M9.75 15.65A3.6 3.6 0 0 1 4.65 20.75Z") + P("M19.55 13.45A3.6 3.6 0 0 1 14.45 18.55Z"), ""),
+    "audio": (P("M3.6 8.8H7L12.6 4.2V19.8L7 15.2H3.6A1.4 1.4 0 0 1 2.2 13.8V10.2A1.4 1.4 0 0 1 3.6 8.8Z"), P("M12.6 12V19.8L7 15.2H3.6A1.4 1.4 0 0 1 2.2 13.8V12Z"), ""),
+    "system": (R(5, 5, 14, 14, 2.8) + "".join(R(x, y, 2, 20, 1) for x, y in ((7.6, 2), (14.4, 2))) + "".join(R(2, y, 20, 2, 1) for y in (7.6, 14.4)), P("M18.18 5.82A2.8 2.8 0 0 1 19 7.8V16.2A2.8 2.8 0 0 1 16.2 19H7.8A2.8 2.8 0 0 1 5.82 18.18Z"), R(9, 9, 6, 6, 1.4)),
+    "notifs": (P("M12 2.2C16 2.2 18.4 5 18.4 8.8C18.4 13 19.4 14.6 20.8 16.2C21.4 17 21 18 20 18H4C3 18 2.6 17 3.2 16.2C4.6 14.6 5.6 13 5.6 8.8C5.6 5 8 2.2 12 2.2Z") + P("M9 19.6H15A3 2.6 0 0 1 9 19.6Z"), P("M12 2.2C16 2.2 18.4 5 18.4 8.8C18.4 13 19.4 14.6 20.8 16.2C21.4 17 21 18 20 18H12Z"), ""),
+    "power": ("", "", ""),
+}
+WAVES = L("M15.8 8.8A4.6 4.6 0 0 1 15.8 15.2M18.6 5.8A8.8 8.8 0 0 1 18.6 18.2", 2.1).replace("#000", "url(#lit)")
+RING = L("M7.2 6.4A8 8 0 1 0 16.8 6.4", 2.9).replace("#000", "url(#lit)") + L("M12 2.6V11", 2.9).replace("#000", "url(#lit)") + L("M20 12.8A8 8 0 0 1 6.4 18.5", 2.9).replace("#000", "url(#shade)")
+def grad(name, stops): return f'<linearGradient id="{name}" gradientUnits="userSpaceOnUse" x1="3" y1="2" x2="21" y2="22">' + "".join(f'<stop offset="{o}" stop-color="{c}"/>' for o, c in stops) + "</linearGradient>"
+REST = grad("lit", ((0, "#ffffff"), (1, "#cfd3ee"))), grad("shade", ((0, "#a3a8d2"), (1, "#7d82b4")))
+RAINBOW = ("#ff86a0", "#ffb988", "#ffe79c", "#a0f0ba", "#8ee0fb", "#98b0ff", "#d09cff")
+def dark(c): return "#" + "".join(f"{int(int(c[i:i + 2], 16) * .72):02x}" for i in (1, 3, 5))
+ON = grad("lit", [(round(i / 6, 3), c) for i, c in enumerate(RAINBOW)]), grad("shade", [(round(i / 6, 3), dark(c)) for i, c in enumerate(RAINBOW)])
+OUT.mkdir(exist_ok=True)
+for name, (lit, shade, holes) in ICONS.items():
+    extra = {"audio": WAVES, "power": RING}.get(name, "")
+    for end, defs in (("", REST), ("-on", ON)):
+        (OUT / f"{name}{end}.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 24 24"><defs>' + "".join(defs)
+            + f'<mask id="m"><rect width="24" height="24" fill="#fff"/><g fill="#000">{holes}</g></mask></defs><g mask="url(#m)"><g fill="url(#lit)">{lit}</g><g fill="url(#shade)">{shade}</g>{extra}</g></svg>\n')

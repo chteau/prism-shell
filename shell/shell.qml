@@ -78,8 +78,8 @@ ShellRoot {
 
     // Wayland only.
     Loader { id: shot; active: Session.full; source: "Screenshot.qml" }
-    Process { id: shotNote; command: ["notify-send", "-a", "Screenshot", "-i", shotNote.path, "Screenshot copied", "Saved in Pictures/Screenshots"]; property string path }
-    Connections { target: shot.item; function onSaved(path) { shotNote.path = path; shotNote.running = true } }
+    Process { id: shotNote; command: ["notify-send", "-a", "Screenshot", "-i", shotNote.path, shotNote.copied ? "Screenshot copied" : "Screenshot saved", "In Pictures/Screenshots"]; property string path; property bool copied }
+    Connections { target: shot.item; function onSaved(path, copied) { shotNote.path = path; shotNote.copied = copied; shotNote.running = true } }
     IpcHandler {
         target: "prism"
         function toggle(pane: string): void { root.gameMode = false; root.pane = root.pane === pane ? "" : pane }
@@ -192,6 +192,8 @@ ShellRoot {
                 }
                 TapHandler { onTapped: { root.flash = ""; if (Feed.event?.open) Feed.event.open() } }
             }
+            // Filming: a red line, first.
+            Rectangle { z: 1; visible: root.mode === "idle" && (shot.item?.filming ?? false); anchors.centerIn: parent; width: 46; height: 3; radius: 2; color: "#f38ba8" }
             // Claude at work: a purple line under the closed notch, orange when it waits for you.
             Rectangle { visible: root.mode === "idle" && Feed.claude !== ""; anchors.centerIn: parent; width: 46; height: 3; radius: 2; color: Feed.claude === "waiting" ? "#fab387" : Theme.mauve }
             Face {
@@ -201,8 +203,8 @@ ShellRoot {
                     anchors.horizontalCenter: parent.horizontalCenter
                     spacing: 0
                     Repeater {
-                        model: [["apps", "\uf00a"], ...(Session.full ? [["projects", "\uf07b"], ["games", "\uf11b"], ["clips", "\uf0ea"], ["wallpaper", "\uf03e"]] : []), ["calendar", "\uf073"], ["music", "\uf001"], ["audio", "\uf028"], ["system", "\uf2db"], ...(Session.full ? [["notifs", "\uf0f3"]] : []), ["power", "\uf011"]]
-                        IconButton { required property var modelData; icon: modelData[1]; active: root.pane === modelData[0]; onClicked: root.pane = modelData[0] }
+                        model: ["apps", ...(Session.full ? ["projects", "games", "clips", "wallpaper"] : []), "calendar", "music", "audio", "system", ...(Session.full ? ["notifs"] : []), "power"]
+                        IconButton { required property string modelData; art: modelData; active: root.pane === modelData; onClicked: root.pane = modelData }
                     }
                 }
                 // Unloaded when closed, so timers, cava and nvidia-smi stop with it.

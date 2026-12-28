@@ -30,5 +30,6 @@ if [ ! -d sysroot ]; then
   rm -r debs; mv sysroot.new sysroot
 fi
 [ -x qt/6.10.3/gcc_64/bin/qmake ] || uvx --python 3.12 --from aqtinstall aqt install-qt linux desktop 6.10.3 linux_gcc_64 -m qtshadertools -O "$PWD/qt"
+[ -f qt/6.10.3/gcc_64/plugins/imageformats/libqwebp.so ] || uvx --python 3.12 --from aqtinstall aqt install-qt linux desktop 6.10.3 linux_gcc_64 -m qtimageformats --noarchives -O "$PWD/qt"
 wait $a; wait $b; wait $c
 echo "Ready. Next: ./build-niri.sh && ./build-quickshell.sh && ./package.sh"

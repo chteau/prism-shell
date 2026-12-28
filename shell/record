@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# record <screen> <x,y WxH> <folder>: films that part of the screen with the sound you hear, until SIGTERM.
+# Then makes the file small without visible loss. Says "compressing", then "done <size> <path>".
+set -uo pipefail
+LIMIT=20000000 # what Discord takes
+mkdir -p "$3"; out="$3/$(date '+%Y-%m-%d %H-%M-%S').mp4"; raw="$3/.recording-$$.mkv"; small="$3/.recording-$$.mp4"
+trap 'rm -f "$raw" "$small" "$small.av1.mp4"' EXIT
+has() { ffmpeg -v error -f lavfi -i color=s=256x256 -frames:v 1 -c:v "$1" -f null - 2> /dev/null; }
+size="${2#* }"; codec=(-c libx264 -p preset=ultrafast -p crf=16)
+if [ "${size%x*}" -ge 256 ] && [ "${size#*x}" -ge 256 ] && has h264_nvenc; then codec=(-c h264_nvenc -p preset=p4 -p rc=constqp -p qp=17 -p bf=0)
+elif ! has libx264; then codec=(); fi
+sound=(); sink="$(pactl get-default-sink 2> /dev/null)" && [ -n "$sink" ] && sound=("--audio=$sink.monitor")
+wf-recorder -o "$1" -g "$2" "${codec[@]}" -x yuv420p "${sound[@]}" -f "$raw" > /dev/null 2>&1 < /dev/null & pid=$!
+trap 'kill -INT $pid 2> /dev/null' INT TERM
+echo recording
+while kill -0 $pid 2> /dev/null; do wait $pid; done
+trap '' INT TERM
+[ -s "$raw" ] || { echo failed; exit 1; }
+echo compressing
+squeeze() { nice -n 15 ffmpeg -v error -y -i "$raw" "${@:2}" -pix_fmt yuv420p -fps_mode vfr -c:a aac -b:a 128k -movflags +faststart "$1" < /dev/null; }
+bytes() { stat -c %s "$1" 2> /dev/null || echo 0; }
+# H.264 plays everywhere. AV1 is smaller but not every phone plays it: only when H.264 is too big to send.
+squeeze "$small" -c:v libx264 -preset slow -crf 22 || rm -f "$small"
+if [ ! -s "$small" ] || [ "$(bytes "$small")" -gt $LIMIT ]; then
+  if squeeze "$small.av1.mp4" -c:v libsvtav1 -preset 6 -crf 30 && { [ ! -s "$small" ] || [ "$(bytes "$small.av1.mp4")" -lt "$(bytes "$small")" ]; }; then mv "$small.av1.mp4" "$small"; fi
+fi
+if [ -s "$small" ]; then mv "$small" "$out"; else out="${out%.mp4}.mkv"; mv "$raw" "$out"; fi
+echo "done $(bytes "$out") $out"

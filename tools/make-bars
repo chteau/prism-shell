@@ -52,7 +52,8 @@ def gtk3():
     each = lambda s: f"headerbar button.titlebutton{s}, .titlebar button.titlebutton{s}"
     # GTK 3 cannot read pictures inside the file; `effects` fills in the folder.
     url = lambda k: f'url("@BARS@/{k}.svg")'
-    return f"window.background.csd {{ {BODY} }}\n" + f"""headerbar, .titlebar:not(headerbar) {{ min-height: {HEIGHT}px; {bar("transparent")} color: #e4e6f4; border: none; box-shadow: none; }}
+    # Firefox and its cousins read their text colour from this rule, and go dark on dark: not for them.
+    return f"window.background.csd:not(#MozillaGtkWidget) {{ {BODY} }}\n" + f"""headerbar, .titlebar:not(headerbar) {{ min-height: {HEIGHT}px; {bar("transparent")} color: #e4e6f4; border: none; box-shadow: none; }}
 headerbar:backdrop, .titlebar:not(headerbar):backdrop {{ {bar("transparent", .35)} }}
 headerbar button:not(.titlebutton), headerbar entry, headerbar stackswitcher button {{ {SLIM} }}
 headerbar stackswitcher, headerbar .linked {{ padding-top: 0; padding-bottom: 0; margin-top: 0; margin-bottom: 0; }}
