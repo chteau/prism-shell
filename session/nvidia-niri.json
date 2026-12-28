@@ -1,0 +1,1 @@
+{ "rules": [ { "pattern": { "feature": "procname", "matches": "niri" }, "profile": "prism-niri" } ], "profiles": [ { "name": "prism-niri", "settings": [ { "key": "GLVidHeapReuseRatio", "value": 0 } ] } ] }

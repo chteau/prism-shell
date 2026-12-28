@@ -1,0 +1,217 @@
+#!/usr/bin/python3 -I
+"""Feeds the widgets: prints one JSON line whenever something changes. Reads local files only."""
+import datetime as dt, glob, json, os, re, subprocess, sys, threading, time
+
+HOME = os.path.expanduser("~")
+CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME", HOME + "/.cache"), "prism/claude.json")
+PLAYED = os.path.join(os.environ.get("XDG_STATE_HOME", HOME + "/.local/state"), "prism/games.json")
+STEAM = os.path.realpath(HOME + "/.steam/steam")
+PROJECTS = os.path.realpath(os.environ.get("PRISM_PROJECTS", HOME + "/Documents/Dev"))
+GAP = 5  # minutes without a message that still count as the same stretch of work
+
+
+def load(path):
+    try:
+        with open(path) as f: return json.load(f)
+    except (OSError, ValueError): return {}
+
+def save(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".new", "w") as f: json.dump(data, f)
+    os.replace(path + ".new", path)
+
+def days(): return [(dt.date.today() - dt.timedelta(n)).isoformat() for n in range(6, -1, -1)]
+
+
+transcripts = load(CACHE)
+
+def read_transcripts():
+    """Reads only what was added to each conversation since last time."""
+    week, changed = time.time() - 7 * 86400, False
+    for path in glob.glob(HOME + "/.claude/projects/*/*.jsonl"):
+        try: st = os.stat(path)
+        except OSError: continue
+        t = transcripts.get(path)
+        if t and t["at"] == st.st_size: continue
+        if not t or t["at"] > st.st_size: t = transcripts[path] = {"at": 0, "title": "", "cwd": "", "minutes": []}
+        changed, minutes = True, set(t["minutes"])
+        with open(path, "rb") as f:
+            f.seek(t["at"])
+            for line in f:
+                if not line.endswith(b"\n"): break  # still being written
+                t["at"] += len(line)
+                if b'"aiTitle"' not in line and b'"customTitle"' not in line and b'"cwd"' not in line: continue
+                try: d = json.loads(line)
+                except ValueError: continue
+                kind = d.get("type")
+                if kind == "ai-title": t["title"] = d.get("aiTitle") or t["title"]
+                elif kind == "custom-title": t["custom"] = d.get("customTitle")
+                elif kind in ("user", "assistant") and d.get("timestamp"):
+                    t["cwd"] = t["cwd"] or d.get("cwd", "")
+                    minutes.add(int(dt.datetime.fromisoformat(d["timestamp"].replace("Z", "+00:00")).timestamp() // 60))
+        t["minutes"] = sorted(m for m in minutes if m * 60 > week)
+        t["mtime"] = st.st_mtime
+    for path in [p for p in transcripts if not os.path.exists(p)]:
+        del transcripts[path]; changed = True
+    if changed: save(CACHE, transcripts)
+
+def claude_minutes():
+    """Minutes per day with at least one conversation going; parallel ones count once."""
+    out, last = dict.fromkeys(days(), 0), None
+    for m in sorted({m for t in transcripts.values() for m in t["minutes"]}):
+        day = dt.date.fromtimestamp(m * 60).isoformat()
+        if day in out: out[day] += m - last if last and m - last <= GAP else 1
+        last = m
+    return [out[d] for d in days()]
+
+def sessions():
+    out = {}
+    for path in glob.glob(HOME + "/.claude/sessions/*.json"):
+        s = load(path)
+        if s.get("sessionId") and os.path.exists("/proc/%s" % s.get("pid")):
+            out[s["sessionId"]] = {"id": s["sessionId"], "title": s.get("name") or "Claude", "status": s.get("status", "idle"), "since": s.get("statusUpdatedAt", 0)}
+    return out
+
+def recent():
+    live, out = sessions(), []
+    for path, t in sorted(transcripts.items(), key=lambda x: -x[1]["mtime"]):
+        sid = os.path.basename(path)[:-6]
+        title = t.get("custom") or t["title"]
+        if title and t["cwd"]: out.append({"id": sid, "title": title, "cwd": t["cwd"], "at": int(t["mtime"] // 60 * 60), "status": live.get(sid, {}).get("status", "")})
+    return out[:5]
+
+
+def running():
+    for path in glob.glob("/proc/[0-9]*/cmdline"):
+        try:
+            with open(path, "rb") as f: m = re.search(rb"SteamLaunch\0AppId=(\d+)", f.read())
+        except OSError: continue
+        if m: return m[1].decode()
+    return ""
+
+def played():
+    """Total and two-week minutes per game, from the Steam account used last."""
+    files = glob.glob(STEAM + "/userdata/*/config/localconfig.vdf")
+    if not files: return {}
+    out, stack, key = {}, [], ""
+    with open(max(files, key=os.path.getmtime), errors="replace") as f:
+        for line in f:
+            p = re.findall(r'"((?:[^"\\]|\\.)*)"', line)
+            if line.strip() == "{": stack.append(key)
+            elif line.strip() == "}": stack and stack.pop()
+            elif len(p) == 1: key = p[0]
+            elif len(p) == 2 and len(stack) > 1 and stack[-2].lower() == "apps": out.setdefault(stack[-1], {})[p[0]] = p[1]
+    return out
+
+def games():
+    stats, out = played(), []
+    try:
+        with open(STEAM + "/steamapps/libraryfolders.vdf") as f: roots = re.findall(r'"path"\s+"([^"]+)"', f.read())
+    except OSError: return []
+    for path in {p for r in roots for p in glob.glob(r + "/steamapps/appmanifest_*.acf")}:
+        try:
+            with open(path, errors="replace") as f: app = dict(re.findall(r'^\t"(\w+)"\s+"([^"]*)"', f.read(), re.M))
+        except OSError: continue
+        name, i = app.get("name", ""), app.get("appid", "")
+        if re.match(r"(Steam Linux Runtime|Proton|Steamworks Common)", name): continue
+        art = ""
+        for want in ("library_600x900.jpg", "library_capsule.jpg"):
+            art = art or next(iter(glob.glob(f"{STEAM}/appcache/librarycache/{i}/{want}") + glob.glob(f"{STEAM}/appcache/librarycache/{i}/*/{want}")), "")
+        s = stats.get(i, {})
+        out.append({"id": i, "name": name, "art": art, "total": int(s.get("Playtime", 0)), "recent": int(s.get("Playtime2wks", 0)), "last": int(app.get("LastPlayed", 0))})
+    return sorted(out, key=lambda g: -g["last"])
+
+def commands(path):
+    """What can be run in a project, from its own build files."""
+    has, out = lambda f: os.path.exists(os.path.join(path, f)), {}
+    if has("Cargo.toml"): out.update(build="cargo build --release", run="cargo run", test="cargo test", check="cargo check")
+    if has("pubspec.yaml"): out.update(run="flutter run", test="flutter test", build="flutter build apk")
+    if has("package.json"):
+        tool = "pnpm" if has("pnpm-lock.yaml") else "yarn" if has("yarn.lock") else "bun" if has("bun.lock") or has("bun.lockb") else "npm"
+        for s in load(os.path.join(path, "package.json")).get("scripts") or {}:
+            if re.fullmatch(r"[\w:.-]+", s): out.setdefault(s, f"{tool} run {s}")
+    if has("Makefile"):
+        with open(os.path.join(path, "Makefile"), errors="replace") as f:
+            for t in re.findall(r"^([A-Za-z][\w.-]*):(?!=)", f.read(), re.M): out.setdefault(t, "make " + t)
+    for f in glob.glob(glob.escape(path) + "/*.sh"):
+        f = os.path.basename(f)
+        if re.fullmatch(r"[\w.-]+", f): out.setdefault(f[:-3], "./" + f)
+    if has(".git"): out.update(pull="git pull", status="git status")
+    return out
+
+github = None
+
+def read_github():
+    """Pull requests and issues that need you, through your own `gh` login."""
+    global github
+    remotes = set()
+    for conf in sorted(glob.glob(PROJECTS + "/*/.git/config") + glob.glob(PROJECTS + "/*/*/.git/config"), key=os.path.getmtime, reverse=True):
+        try:
+            with open(conf, errors="replace") as f: m = re.search(r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?\s", f.read())
+        except OSError: continue
+        if m and len(remotes) < 12: remotes.add(m[1])
+    try:
+        login = subprocess.run(["gh", "api", "user", "--jq", ".login"], capture_output=True, text=True, timeout=20).stdout.strip()
+        if not login: return
+        owners = {login.lower()} | {o.lower() for o in subprocess.run(["gh", "api", "user/orgs", "--jq", ".[].login"], capture_output=True, text=True, timeout=20).stdout.split()}
+        mine = sorted(r for r in remotes if r.split("/")[0].lower() in owners)
+        pr = "nodes{...on PullRequest{title url updatedAt repository{name} commits(last:1){nodes{commit{statusCheckRollup{state}}}}}}"
+        week = (dt.date.today() - dt.timedelta(7)).isoformat()
+        q = 'mine:search(type:ISSUE,first:20,query:"is:open is:pr author:@me archived:false sort:updated-desc"){%s} review:search(type:ISSUE,first:10,query:"is:open is:pr review-requested:@me archived:false"){%s}' % (pr, pr)
+        if mine: q += ' issues:search(type:ISSUE,first:10,query:"is:open is:issue created:>=%s sort:created-desc %s"){nodes{...on Issue{title url createdAt repository{name}}}}' % (week, " ".join("repo:" + r for r in mine))
+        for i, r in enumerate(mine):
+            q += ' r%d:repository(owner:"%s",name:"%s"){name url defaultBranchRef{name target{...on Commit{statusCheckRollup{state}}}}}' % (i, *r.split("/"))
+        r = subprocess.run(["gh", "api", "graphql", "-f", "query={" + q + "}"], capture_output=True, text=True, timeout=30)
+        d = json.loads(r.stdout).get("data") or {}
+    except (OSError, ValueError, subprocess.TimeoutExpired): return
+    bad, out = ("FAILURE", "ERROR"), []
+    def state(p):
+        c = p["commits"]["nodes"]; return ((c and c[0]["commit"]["statusCheckRollup"]) or {}).get("state")
+    def add(kind, title, repo, url): out.append({"kind": kind, "title": title, "repo": repo, "url": url})
+    for k, v in d.items():
+        b = v and re.fullmatch(r"r\d+", k) and v.get("defaultBranchRef")
+        if b and (b["target"].get("statusCheckRollup") or {}).get("state") in bad: add("failed", "Checks fail on " + b["name"], v["name"], v["url"] + "/actions")
+    for p in (d.get("mine") or {}).get("nodes", []):
+        if state(p) in bad: add("failed", p["title"], p["repository"]["name"], p["url"])
+    for p in (d.get("review") or {}).get("nodes", []): add("review", p["title"], p["repository"]["name"], p["url"])
+    for p in (d.get("issues") or {}).get("nodes", []): add("issue", p["title"], p["repository"]["name"], p["url"])
+    if d: github = out
+
+def projects():
+    out = []
+    for e in os.scandir(PROJECTS) if os.path.isdir(PROJECTS) else []:
+        if not e.is_dir() or e.name.startswith("."): continue
+        at = max([os.path.getmtime(p) for p in (e.path, e.path + "/.git/index", e.path + "/.git/HEAD") if os.path.exists(p)])
+        at = max([at] + [t["mtime"] for t in transcripts.values() if t["cwd"] == e.path or t["cwd"].startswith(e.path + "/")])
+        out.append((at, {"name": e.name, "path": e.path, "cmds": commands(e.path)}))
+    return [p for _, p in sorted(out, key=lambda x: -x[0])]
+
+
+def main():
+    os.nice(10)
+    once, before, tick, log = "--once" in sys.argv, "", 0, load(PLAYED)
+    game, seen, data = "", time.monotonic(), {}
+    while True:
+        if tick % (30 if game else 10) == 0: read_transcripts()
+        if tick % 3 == 0:
+            now, step = running(), time.monotonic() - seen
+            seen += step
+            # A long step means the computer slept: that is not play time.
+            if now and now == game and step < 60:
+                today = log.setdefault(days()[-1], {}); today[now] = today.get(now, 0) + step
+                save(PLAYED, log)
+            game = now
+        if tick % 150 == 0 and not game:
+            t = threading.Thread(target=read_github, daemon=True); t.start()
+            if once: t.join()
+        if tick % 30 == 0: data = {"games": games(), "projects": projects()}
+        data.update(live=list(sessions().values()), recent=recent(), claude=claude_minutes(), playing=game, github=github,
+                    played=[{g: int(s // 60) for g, s in log.get(d, {}).items()} for d in days()])
+        line = json.dumps(data)
+        if line != before: print(line, flush=True); before = line
+        if once: return
+        tick += 1; time.sleep(2)
+
+if __name__ == "__main__":
+    try: main()
+    except (KeyboardInterrupt, BrokenPipeError): pass

@@ -1,0 +1,38 @@
+diff --git a/src/services/pipewire/qml.cpp b/src/services/pipewire/qml.cpp
+index e4424c1..61f7c6b 100644
+--- a/src/services/pipewire/qml.cpp
++++ b/src/services/pipewire/qml.cpp
+@@ -353,7 +353,7 @@ QVariantMap PwNodeIface::properties() const {
+ PwNodeAudioIface* PwNodeIface::audio() const { return this->audioIface; }
+ 
+ PwNodeIface* PwNodeIface::instance(PwNode* node) {
+-	if (node == nullptr) return nullptr;
++	if (node == nullptr || node->dying) return nullptr;
+ 
+ 	auto v = node->property("iface");
+ 	if (v.canConvert<PwNodeIface*>()) {
+diff --git a/src/services/pipewire/registry.cpp b/src/services/pipewire/registry.cpp
+index 4b670b1..ee0a78b 100644
+--- a/src/services/pipewire/registry.cpp
++++ b/src/services/pipewire/registry.cpp
+@@ -44,6 +44,7 @@ void PwBindableObject::init(PwRegistry* registry, quint32 id, quint32 perms) {
+ void PwBindableObject::safeDestroy() {
+ 	this->unbind();
+ 	qCDebug(logRegistry) << "Destroying object" << this;
++	this->dying = true;
+ 	emit this->destroying(this);
+ 	this->id = 0;
+ 	delete this;
+diff --git a/src/services/pipewire/registry.hpp b/src/services/pipewire/registry.hpp
+index bb2db8c..b6fb9d0 100644
+--- a/src/services/pipewire/registry.hpp
++++ b/src/services/pipewire/registry.hpp
+@@ -39,6 +39,8 @@ public:
+ 	virtual void init(PwRegistry* registry, quint32 id, quint32 perms);
+ 	virtual void initProps(const spa_dict* /*props*/) {}
+ 	virtual void safeDestroy();
++	// True once destroying() is being emitted; QML must not be handed this object any more.
++	bool dying = false;
+ 
+ 	quint32 id = 0;
+ 	quint32 perms = 0;

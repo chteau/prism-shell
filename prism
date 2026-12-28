@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# prism start | stop | toggle <apps|projects|games|clips|wallpaper|calendar|music|audio|system|notifs|power> | screenshot | game | state | files [folder] | terminal [folder] [command] | drop | effects [light|edges|ripple|bars|icons|mono] [on|off|toggle] | snap <left|right> | lock | sleep | session | greeter
+set -euo pipefail
+D="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+if [ -d "$D/.toolchain" ]; then QS="$D/.toolchain/quickshell/bin/quickshell" NIRI="$D/.toolchain/niri/bin"
+else QS="$D/bin/quickshell" NIRI="$D/bin"; fi
+# X11 only; on Wayland the compositor paces the frames. NVIDIA: sleep instead of spinning on vsync, never take G-SYNC from a game, one queued frame.
+gpu() { export __GL_YIELD=USLEEP __GL_GSYNC_ALLOWED=0 __GL_VRR_ALLOWED=0 __GL_MaxFramesAllowed=1; }
+# The user service manager keeps variables between logins, so trust only the desktop that is running now.
+if [ "${XDG_CURRENT_DESKTOP:-}" = niri ]; then export PRISM_SESSION=niri; else unset PRISM_SESSION; fi
+case "${1:-start}" in
+start)
+  [ -d "$D/.toolchain" ] && make -s -C "$D"
+  C="${XDG_CACHE_HOME:-$HOME/.cache}/prism"; mkdir -p "$C"
+  src="$(/usr/bin/gsettings get org.gnome.desktop.background picture-uri-dark 2>/dev/null | tr -d "'")" || true; src="${src#file://}"
+  # Desktops other than GNOME keep their wallpaper elsewhere: start with a plain one.
+  [ -f "$src" ] || { src="$C/plain.png"; [ -f "$src" ] || convert -size 1920x1080 gradient:'#2a1f45-#0b0b12' "$src"; }
+  # Blurred once per wallpaper, so the glass needs no live blur pass.
+  if [ "$src" -nt "$C/wall.png" ] || [ "$(cat "$C/source" 2>/dev/null)" != "$src" ]; then
+    convert "${src}[0]" -resize 1920x1080^ -gravity center -extent 1920x1080 -blur 0x5 "$C/wall.png"
+    echo "$src" > "$C/source"; rm -f "$C/lock" "$C/look.json"
+  fi
+  [ -f "$C/lock" ] || "$D/session/soften" "$src" "$C/lock" &
+  # PRISM_PROJECTS (your projects folder) and PRISM_SEARCH (more folders to search, split by ":").
+  if [ -f "$HOME/.config/prism/env" ]; then set -a; . "$HOME/.config/prism/env"; set +a; fi
+  export PRISM_WALLPAPER="$C/wall.png" PRISM_WALLPAPER_SHARP="$src"
+  [ "${PRISM_SESSION:-}" != niri ] || "$D/shell/effects" init > /dev/null || true
+  export QS_ICON_THEME="$(/usr/bin/gsettings get org.gnome.desktop.interface icon-theme 2>/dev/null | tr -d "'")" || true
+  if [ "${PRISM_SESSION:-}" = niri ]; then export QT_QPA_PLATFORM=wayland; exec "$D/session/start-shell" "$QS" -p "$D/shell"; fi
+  export QT_QPA_PLATFORM=xcb; gpu; exec "$QS" -p "$D/shell" ;;
+stop) exec "$QS" kill -p "$D/shell" ;;
+toggle) exec "$QS" ipc -p "$D/shell" call prism toggle "${2:-apps}" ;;
+done) exec "$QS" ipc -p "$D/shell" call prism done "$2" "$3" "$4" ;;
+screenshot|game|state) exec "$QS" ipc -p "$D/shell" call prism "$1" ;;
+terminal)
+  dir="$(realpath -- "${2:-$HOME}")"; shift $(( $# > 2 ? 2 : $# ))
+  g="$(command -v ghostty || echo /snap/bin/ghostty)"
+  [ -x "$g" ] || exec gnome-terminal --window --working-directory="$dir" ${1:+-- "$@"}
+  look="--class=dev.prism.terminal"; [ -z "${PRISM_DROP:-}" ] || look="--class=dev.prism.drop --window-decoration=none"
+  exec "$g" --config-default-files=false --config-file="$D/session/ghostty/config" $look --gtk-single-instance=false --working-directory="$dir" ${1:+-e "$@"} ;;
+effects) shift; exec "$D/shell/effects" "$@" ;;
+snap) exec "$D/shell/snap" "$2" ;;
+drop) exec "$D/shell/drop" ;;
+lock|sleep)
+  C="${XDG_CACHE_HOME:-$HOME/.cache}/prism"
+  export QT_QPA_PLATFORM=wayland PRISM_LOCK_PICTURE="$C/lock"
+  for f in "$HOME/.face" "/var/lib/AccountsService/icons/$USER"; do [ -f "$f" ] && export PRISM_AVATAR="$f" && break; done
+  if [ "$1" = lock ]; then exec "$D/session/lock" "$QS" "$D/shell/lock.qml"; fi
+  # Sleep only once the screen is really covered.
+  "$D/session/lock" "$QS" "$D/shell/lock.qml" &
+  for _ in $(seq 50); do [ -e "$XDG_RUNTIME_DIR/prism-lock-ready" ] && exec systemctl suspend; sleep 0.1; done
+  echo "The screen could not be locked, so the computer stays awake." >&2; exit 1 ;;
+files)
+  export PRISM_FILES_PATH="$(realpath -- "${2:-$HOME}")"
+  export QT_WAYLAND_DISABLE_WINDOWDECORATION=1 # it draws its own title bar
+  exec "$QS" -p "$D/shell/files.qml" ;;
+session)
+  export PATH="$NIRI:$D:$PATH" PRISM_SESSION=niri NIRI_CONFIG="$D/session/niri.kdl" XDG_CURRENT_DESKTOP=niri XDG_SESSION_TYPE=wayland
+  "$D/session/niri-session" || true
+  systemctl --user unset-environment PRISM_SESSION NIRI_CONFIG ;;
+greeter)
+  export PATH="$NIRI:$PATH" PRISM_QS="$QS" PRISM_GREETER="$D/greeter" PRISM_WALLPAPER_SHARP="$D/greeter/wallpaper"
+  # The greeter account has no home directory.
+  export HOME="${XDG_RUNTIME_DIR:-/tmp}"
+  [ -f "$D/greeter/avatar" ] && export PRISM_AVATAR="$D/greeter/avatar"
+  export PRISM_USER="$(cat "$D/greeter/user")" QT_QPA_PLATFORM=wayland XDG_CACHE_HOME="${XDG_RUNTIME_DIR:-/tmp}/prism-greeter"
+  # If the graphical greeter cannot run, leave a text login instead of a black screen.
+  "$NIRI/niri" -c "$D/greeter/niri.kdl" || exec agreety --cmd "$D/prism session" ;;
+*) sed -n 2p "$0"; exit 1 ;;
+esac

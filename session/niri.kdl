@@ -1,0 +1,160 @@
+// Prism session. Reference: https://niri-wm.github.io/niri/
+input {
+    keyboard {
+        // The layout comes from the system (localectl), unless you set one in your own file.
+        numlock
+    }
+    touchpad { tap; natural-scroll; }
+    focus-follows-mouse max-scroll-amount="0%"
+    workspace-auto-back-and-forth
+}
+
+// Apps draw their own title bar: it is what you drag, double-click and close with.
+// Lets chat apps come to the front when you click their notification or tray icon.
+debug { honor-xdg-activation-with-invalid-serial; }
+hotkey-overlay { skip-at-startup; }
+screenshot-path "~/Pictures/Screenshots/%Y-%m-%d %H-%M-%S.png"
+cursor { xcursor-theme "Adwaita"; xcursor-size 24; }
+
+layout {
+    gaps 10
+    // Room for the notch and the taskbar's edge.
+    struts { top 16; bottom 16; }
+    center-focused-column "on-overflow"
+    default-column-width { proportion 0.5; }
+    preset-column-widths { proportion 0.33333; proportion 0.5; proportion 0.66667; proportion 1.0; }
+    focus-ring { off; }
+    border {
+        width 1
+        active-color "#ffffff2e"
+        inactive-color "#ffffff14"
+    }
+    shadow { on; softness 24; spread 2; offset x=0 y=6; color "#00000066"; }
+}
+// The top-left corner opened the overview by accident; Super+Tab opens it.
+gestures { hot-corners { off; }; }
+overview { backdrop-color "#11111b"; }
+blur { passes 3; offset 3.0; noise 0.02; saturation 1.4; }
+
+// Windows open like on a normal desktop and never push each other around. Super+V tiles one.
+window-rule {
+    open-floating true
+    default-column-width {}
+    geometry-corner-radius 14
+    clip-to-geometry true
+}
+// Real glass wherever a window lets light through: title bars, the terminal, Prism Files.
+window-rule {
+    draw-border-with-background false
+    background-effect { blur true; }
+}
+window-rule {
+    match app-id="^dev\\.prism\\.drop$"
+    open-floating true
+    open-focused true
+    default-column-width { proportion 0.7; }
+    default-window-height { proportion 0.5; }
+    default-floating-position x=0 y=16 relative-to="top"
+}
+// Prism's glass uses niri's standard blur (the wallpaper behind it). Live blur of the windows
+// behind it is experimental in niri; to try it:
+//   layer-rule { match namespace="^prism-(notch|dock)$"; background-effect { xray false; }; }
+// Games: no decoration cost, fullscreen, adaptive sync when the monitor has it.
+window-rule {
+    match app-id="^cs2$"
+    match app-id=r#"^steam_app_\d+$"#
+    match app-id="^gamescope$"
+    open-fullscreen true
+    variable-refresh-rate true
+    geometry-corner-radius 0
+    clip-to-geometry false
+    background-effect { blur false; }
+    border { off; }
+    shadow { off; }
+}
+window-rule {
+    match app-id="^steam$" title=r#"^notificationtoasts"#
+    open-floating true
+    open-focused false
+    default-floating-position x=10 y=10 relative-to="bottom-right"
+}
+
+environment {
+    XDG_CURRENT_DESKTOP "niri"
+    ELECTRON_OZONE_PLATFORM_HINT "auto"
+    QT_QPA_PLATFORM "wayland;xcb"
+}
+spawn-at-startup "prism" "start"
+spawn-at-startup "sh" "-c" "for p in /usr/libexec /usr/lib/policykit-1-gnome; do [ -x $p/polkit-gnome-authentication-agent-1 ] && exec $p/polkit-gnome-authentication-agent-1; done"
+
+binds {
+    Mod+A repeat=false { spawn "prism" "toggle" "apps"; }
+    Mod+Space repeat=false { spawn "prism" "toggle" "apps"; }
+    Mod+P repeat=false { spawn "prism" "toggle" "projects"; }
+    Mod+G repeat=false { spawn "prism" "toggle" "games"; }
+    Mod+C repeat=false { spawn "prism" "toggle" "clips"; }
+    Mod+Shift+W repeat=false { spawn "prism" "toggle" "wallpaper"; }
+    Mod+grave repeat=false { spawn "prism" "drop"; }
+    Mod+twosuperior repeat=false { spawn "prism" "drop"; }
+    Mod+N repeat=false { spawn "prism" "toggle" "notifs"; }
+    Mod+Escape repeat=false { spawn "prism" "toggle" "power"; }
+    Mod+Return repeat=false { spawn "prism" "terminal"; }
+    Mod+T repeat=false { spawn "prism" "terminal"; }
+    Mod+E repeat=false { spawn "prism" "files"; }
+    Mod+L repeat=false { spawn "prism" "lock"; }
+    Mod+Tab repeat=false { toggle-overview; }
+    Mod+Shift+Slash { show-hotkey-overlay; }
+
+    Mod+Q repeat=false { close-window; }
+    Alt+F4 repeat=false { close-window; }
+    // Fills the screen but keeps a small gap; Super+F is true fullscreen.
+    F11 repeat=false { maximize-window-to-edges; }
+    Mod+F repeat=false { fullscreen-window; }
+    Mod+M repeat=false { maximize-window-to-edges; }
+    Mod+V { toggle-window-floating; }
+    Mod+R { switch-preset-column-width; }
+    Mod+W { toggle-column-tabbed-display; }
+    Mod+Left repeat=false { spawn "prism" "snap" "left"; }
+    Mod+Right repeat=false { spawn "prism" "snap" "right"; }
+    Mod+Up repeat=false { maximize-window-to-edges; }
+    Mod+Down { focus-window-or-workspace-down; }
+    Mod+Shift+Left { move-column-left; }
+    Mod+Shift+Right { move-column-right; }
+    Mod+Shift+Up { move-column-to-workspace-up; }
+    Mod+Shift+Down { move-column-to-workspace-down; }
+    Mod+Ctrl+Left { focus-monitor-left; }
+    Mod+Ctrl+Right { focus-monitor-right; }
+    Mod+Ctrl+Shift+Left { move-column-to-monitor-left; }
+    Mod+Ctrl+Shift+Right { move-column-to-monitor-right; }
+    Mod+Comma { consume-or-expel-window-left; }
+    Mod+Semicolon { consume-or-expel-window-right; }
+    Mod+WheelScrollDown cooldown-ms=150 { focus-workspace-down; }
+    Mod+WheelScrollUp cooldown-ms=150 { focus-workspace-up; }
+    Mod+1 { focus-workspace 1; }
+    Mod+2 { focus-workspace 2; }
+    Mod+3 { focus-workspace 3; }
+    Mod+4 { focus-workspace 4; }
+    Mod+5 { focus-workspace 5; }
+    // The same keys on AZERTY.
+    Mod+ampersand { focus-workspace 1; }
+    Mod+eacute { focus-workspace 2; }
+    Mod+quotedbl { focus-workspace 3; }
+    Mod+apostrophe { focus-workspace 4; }
+    Mod+parenleft { focus-workspace 5; }
+
+    Print repeat=false { spawn "prism" "screenshot"; }
+    Mod+Shift+S repeat=false { spawn "prism" "screenshot"; }
+    XF86AudioRaiseVolume allow-when-locked=true { spawn "wpctl" "set-volume" "-l" "1" "@DEFAULT_AUDIO_SINK@" "5%+"; }
+    XF86AudioLowerVolume allow-when-locked=true { spawn "wpctl" "set-volume" "@DEFAULT_AUDIO_SINK@" "5%-"; }
+    XF86AudioMute allow-when-locked=true { spawn "wpctl" "set-mute" "@DEFAULT_AUDIO_SINK@" "toggle"; }
+    XF86AudioPlay allow-when-locked=true { spawn "playerctl" "play-pause"; }
+    XF86AudioNext allow-when-locked=true { spawn "playerctl" "next"; }
+    XF86AudioPrev allow-when-locked=true { spawn "playerctl" "previous"; }
+    Mod+Shift+E { quit; }
+    Ctrl+Alt+Delete { quit; }
+}
+
+// The effects you switched on in the system panel.
+include optional=true "~/.config/prism/effects.kdl"
+// Your own changes go here; they win over everything above.
+include optional=true "~/.config/prism/niri.kdl"

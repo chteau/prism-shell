@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# session/soften <picture> <out>: login and lock wallpaper. Sharp, except where the clock and the
+# password sit, which fade into a blurred, darker copy. <out>-plain stays sharp, for the other screens.
+set -euo pipefail
+T="$(mktemp -d "$(dirname "$2")/soften.XXXX")"; trap 'rm -rf "$T"' EXIT
+convert "${1}[0]" -resize 1920x1080^ -gravity center -extent 1920x1080 miff:$T/plain
+convert $T/plain -blur 0x28 -modulate 38,90 miff:$T/soft
+convert -size 1920x1080 xc:black -fill white -draw "ellipse 960,190 380,170 0,360" -draw "ellipse 960,950 330,170 0,360" -blur 0x90 -level 0,80% miff:$T/mask
+convert $T/plain -quality 95 jpg:"$2-plain"
+convert $T/plain $T/soft $T/mask -composite -quality 95 jpg:"$2"

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Terminal
+Comment=Prism terminal
+Exec=/opt/prism/prism terminal
+Icon=prism-terminal
+Categories=System;TerminalEmulator;
+Keywords=shell;prompt;command;ghostty;

@@ -1,0 +1,33 @@
+# The installer's light show, sourced by install.sh. Plain text when nobody is watching (no terminal, or NO_COLOR).
+LOG="$(mktemp /tmp/prism-install.XXXXXX)"
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-dumb}" != dumb ]; then SHOW=1; else SHOW=; fi
+export DEBIAN_FRONTEND=noninteractive
+SPECTRUM=(137,220,235 137,180,250 160,170,250 203,166,247 245,194,231 243,139,168 250,179,135 249,226,175 166,227,161)
+ink() { printf '\033[38;2;%sm' "${SPECTRUM[$(( $1 % ${#SPECTRUM[@]} ))]//,/;}"; }
+rainbow() { # text: one colour per letter
+  [ -n "$SHOW" ] || { echo "$1"; return 0; }
+  local i; for (( i = 0; i < ${#1}; i++ )); do ink "$i"; printf '%s' "${1:i:1}"; done; printf '\033[0m\n'
+}
+show_banner() {
+  [ -n "$SHOW" ] || return 0
+  # Small window, or no Python yet: just the name.
+  python3 -I session/prism-light 2> /dev/null || { echo; rainbow '  P   R   I   S   M'; echo; }
+}
+step() { # name, command...: runs it out of sight; its output only shows if it fails
+  local name="$1" pid i=0 code=0 bar k; shift
+  if [ -z "$SHOW" ]; then echo "$name..."; "$@" > "$LOG" 2>&1 || code=$?
+  else
+    "$@" > "$LOG" 2>&1 < /dev/null & pid=$!
+    printf '\033[?25l'
+    while kill -0 "$pid" 2>/dev/null; do
+      bar=; for (( k = 0; k < 18; k++ )); do bar+="$(ink $(( (k + 900000 - i) / 2 )))━"; done
+      printf '\r  %s\033[0m  %s' "$bar" "$name"; i=$(( i + 1 )); sleep 0.06
+    done
+    wait "$pid" || code=$?
+    if [ "$code" = 0 ]; then printf '\r\033[K  %s◆\033[0m %s\n' "$(ink 3)" "$name"; else printf '\r\033[K  \033[91m◆ %s\033[0m\n' "$name"; fi
+    printf '\033[?25h'
+  fi
+  [ "$code" = 0 ] || { tail -15 "$LOG"; echo "Everything it said: $LOG"; }
+  return "$code"
+}
+trap 'code=$?; [ -z "$SHOW" ] || printf "\033[?25h"; [ "$code" != 0 ] || rm -f "$LOG"' EXIT

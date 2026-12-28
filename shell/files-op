@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# files-op copy|move <folder> <item>...  |  rename <item> <new name>  |  mkdir <folder>
+# Never overwrites: a name that is taken becomes "name (2)".
+set -uo pipefail
+free() { # folder, name
+  local stem="$2" ext="" n=2 to="$1/$2"
+  [[ "$2" == ?*.* && ! -d "$1/$2" ]] && stem="${2%.*}" ext=".${2##*.}"
+  while [ -e "$to" ] || [ -L "$to" ]; do to="$1/$stem ($n)$ext"; n=$((n + 1)); done
+  printf '%s' "$to"
+}
+op="$1"; shift
+case "$op" in
+copy|move)
+  dir="$1"; shift; code=0
+  for f in "$@"; do
+    [ "$op" = move ] && [ "$(dirname -- "$f")" -ef "$dir" ] && continue
+    case "$(realpath -- "$dir")/" in "$(realpath -- "$f")"/*) echo "A folder cannot go inside itself." >&2; code=1; continue ;; esac
+    to="$(free "$dir" "$(basename -- "$f")")"
+    if [ "$op" = copy ]; then cp -a --reflink=auto -T -- "$f" "$to"; else mv -nT -- "$f" "$to"; fi || code=1
+  done
+  exit $code ;;
+rename)
+  case "$2" in ""|.|..|*/*) echo "This name cannot be used." >&2; exit 1 ;; esac
+  to="$(dirname -- "$1")/$2"
+  if [ -e "$to" ] || [ -L "$to" ]; then echo "\"$2\" already exists." >&2; exit 1; fi
+  mv -nT -- "$1" "$to" ;;
+mkdir) mkdir -- "$(free "$1" "New folder")" ;;
+esac

@@ -1,0 +1,18 @@
+#!/usr/bin/python3 -I
+"""Drop-down terminal: shows it over the current app, or puts it away. It keeps running while hidden."""
+import json, os, subprocess
+def ask(what): return json.loads(subprocess.run(["niri", "msg", "--json", what], capture_output=True, text=True).stdout)
+def do(*a): subprocess.run(["niri", "msg", "action", *map(str, a)], stdout=subprocess.DEVNULL)
+prism = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "prism")
+spaces = ask("workspaces"); here = next(w for w in spaces if w["is_focused"])
+win = next((w for w in ask("windows") if w["app_id"] == "dev.prism.drop"), None)
+if not win:
+    os.environ["PRISM_DROP"] = "1"; os.execv(prism, [prism, "terminal"])
+if win["workspace_id"] == here["id"]:
+    # niri cannot hide a window, so it waits on the empty workspace at the end.
+    last = max(w["idx"] for w in spaces if w["output"] == here["output"])
+    do("move-window-to-workspace", "--window-id", win["id"], "--focus", "false", last)
+else:
+    do("move-window-to-monitor", "--id", win["id"], here["output"])
+    do("move-window-to-workspace", "--window-id", win["id"], "--focus", "false", here["idx"])
+    do("focus-window", "--id", win["id"])

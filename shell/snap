@@ -1,0 +1,15 @@
+#!/usr/bin/python3 -I
+"""snap left|right: puts the focused window on that half of the screen."""
+import json, subprocess, sys
+GAP, TOP, BOTTOM = 10, 26, 26  # as in niri.kdl: gaps, and gaps plus struts
+def ask(what): return json.loads(subprocess.run(["niri", "msg", "--json", what], capture_output=True, text=True).stdout)
+def do(*a): subprocess.run(["niri", "msg", "action", *map(str, a)], stdout=subprocess.DEVNULL)
+win = ask("focused-window")
+if not win: sys.exit()
+screen = ask("focused-output")["logical"]; i = win["id"]
+if not win["is_floating"]: do("move-window-to-floating", "--id", i)
+width = (screen["width"] - 3 * GAP) // 2
+border = win["layout"]["tile_size"][0] - win["layout"]["window_size"][0]
+do("set-window-width", "--id", i, int(width - border)); do("set-window-height", "--id", i, int(screen["height"] - TOP - BOTTOM - border))
+# Positions count from the inside of the struts.
+do("move-floating-window", "--id", i, "-x", GAP if sys.argv[1] == "left" else width + 2 * GAP, "-y", GAP)

@@ -1,0 +1,1 @@
+../shell/LoginGlyph.qml

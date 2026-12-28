@@ -1,0 +1,54 @@
+#!/usr/bin/python3 -I
+"""effects [state | init | <light|edges|ripple|bars|icons|mono> <on|off|toggle>]
+light: windows open and close like light through a prism. edges: spectrum outline. ripple: the wallpaper moves under the cursor. bars: Prism title bars in GTK apps. icons: Prism icons in every app. mono: those icons without their colours."""
+import json, os, re, subprocess, sys
+HERE = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+CONFIG = os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config"))
+SAVED, KDL = os.path.join(CONFIG, "prism/effects.json"), os.path.join(CONFIG, "prism/effects.kdl")
+BLOCK = re.compile(r"\n?/\* prism:.*?/\* prism end \*/\n", re.S)
+def read(path):
+    try:
+        with open(path) as f: return f.read()
+    except OSError: return ""
+def write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".new", "w") as f: f.write(text)
+    os.replace(path + ".new", path)
+def bars(on):
+    for v in "34":
+        path = os.path.join(CONFIG, f"gtk-{v}.0/gtk.css"); kept = path + ".prism-linked"
+        # A linked file belongs to a theme: import it instead of writing into it.
+        if on and os.path.islink(path):
+            os.rename(path, kept); write(path, f'@import url("{os.path.basename(kept)}");\n')
+        old = read(path); rest = BLOCK.sub("", old)
+        if not on and os.path.islink(kept): os.replace(kept, path); continue
+        new = rest + ("\n" + read(os.path.join(HERE, f"session/bars/gtk-{v}.css")).replace("@BARS@", HERE + "/session/bars") if on else "")
+        if new.strip() and new != old: write(path, new)
+        elif not new.strip() and old: os.remove(path)
+OURS = ("Prism", "Prism-Mono")
+def icons(s, asked):
+    get = lambda: subprocess.run(["/usr/bin/gsettings", "get", "org.gnome.desktop.interface", "icon-theme"], capture_output=True, text=True).stdout.strip().strip("'")
+    use = lambda name: subprocess.run(["/usr/bin/gsettings", "set", "org.gnome.desktop.interface", "icon-theme", name])
+    # Set once; a theme you pick yourself afterwards stays.
+    if s["icons"] and (asked or "before" not in s) and os.path.isdir("/usr/share/icons/Prism-Mono"):
+        now = get()
+        want = "Prism-Mono" if s["mono"] else "Prism"
+        if now not in OURS: s["before"] = now; write(SAVED, json.dumps(s))
+        if now != want: use(want)
+    elif not s["icons"] and asked and get() in OURS: use(s.get("before") or "Adwaita")
+def apply(s, asked=False):
+    lines = [f'include optional=true "{HERE}/session/effects/{k}.kdl"\n' for k in ("light", "edges") if s[k]]
+    text = "// Written by Prism; change it in the system panel or with `prism effects`.\n" + "".join(lines)
+    if read(KDL) != text: write(KDL, text)
+    bars(s["bars"])
+    icons(s, asked)
+state = {"light": True, "edges": True, "ripple": True, "bars": True, "icons": True, "mono": False}
+try: state.update(json.loads(read(SAVED)))
+except ValueError: pass
+what = sys.argv[1] if len(sys.argv) > 1 else "state"
+if what in state and len(sys.argv) > 2 and sys.argv[2] in ("on", "off", "toggle"):
+    state[what] = not state[what] if sys.argv[2] == "toggle" else sys.argv[2] == "on"
+    write(SAVED, json.dumps(state)); apply(state, what in ("icons", "mono"))
+elif what == "init": apply(state)
+elif what != "state": sys.exit(__doc__)
+print(json.dumps(state))

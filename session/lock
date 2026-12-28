@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# session/lock <quickshell> <lock.qml>: locks the screen and returns once it is unlocked.
+R="${XDG_RUNTIME_DIR:?}"; exec 9> "$R/prism-lock"; flock -n 9 || exit 0
+export PRISM_LOCK_READY="$R/prism-lock-ready"; rm -f "$PRISM_LOCK_READY"
+for _ in 1 2 3 4 5; do
+  "$1" -p "$2" 9>&-; code=$?
+  [ $code = 42 ] && { rm -f "$PRISM_LOCK_READY"; exit 0; }
+  sleep 0.3
+done
+# Prism's lock screen cannot run: use the plain one rather than leave the computer open.
+touch "$PRISM_LOCK_READY"; swaylock -c 11111b; rm -f "$PRISM_LOCK_READY"

@@ -1,0 +1,209 @@
+# Simple Icons logo, optional colour, then every name desktop files use for it. Read by tools/make-icons.
+discord com.discordapp.Discord discord-canary discord-ptb com.discordapp.DiscordCanary
+vencord dev.vencord.Vesktop vesktop dev.vencord.vesktop
+zedindustries:#5b7cff zed dev.zed.Zed dev.zed.Zed-Preview
+zenbrowser:#f76f53 app.zen_browser.zen zen-browser zen io.github.zen_browser.zen
+googlechrome:#4285f4 google-chrome com.google.Chrome google-chrome-beta google-chrome-unstable
+claude claude-desktop com.anthropic.Claude claude-code
+steam:#1a7fc4 com.valvesoftware.Steam steam-launcher steam_tray_mono
+spotify com.spotify.Client spotify-client spotify-launcher
+visualstudiocode code com.visualstudio.code vscode visual-studio-code code-insiders com.visualstudio.code-oss code-oss
+vscodium com.vscodium.codium codium
+ghostty:#4b63ff com.mitchellh.ghostty
+obsidian md.obsidian.Obsidian
+slack:#b0367c com.slack.Slack
+telegram org.telegram.desktop telegram-desktop
+signal org.signal.Signal signal-desktop
+whatsapp com.rtosta.zapzap io.github.mimbrero.WhatsAppDesktop whatsapp-for-linux whatsdesk
+firefox org.mozilla.firefox firefox-esr firefox-developer-edition firefox-nightly
+brave com.brave.Browser brave-browser brave-desktop
+vivaldi com.vivaldi.Vivaldi vivaldi-stable
+microsoftedge com.microsoft.Edge microsoft-edge microsoft-edge-stable
+opera com.opera.Opera opera-stable
+torbrowser org.torproject.torbrowser-launcher torbrowser-launcher tor-browser
+librewolf io.gitlab.librewolf-community librewolf-browser
+floorp one.ablaze.floorp floorp-browser
+duckduckgo com.duckduckgo.browser
+vlcmediaplayer vlc org.videolan.VLC
+obsstudio:#5a6080 com.obsproject.Studio obs obs-studio
+streamlabs com.streamlabs.OBS
+blender org.blender.Blender
+gimp:#8a7a5c org.gimp.GIMP
+inkscape:#5e6b85 org.inkscape.Inkscape
+krita org.kde.krita calligrakrita
+audacity org.audacityteam.Audacity
+ardour org.ardour.Ardour
+davinciresolve:#e0524e DV_Resolve com.blackmagicdesign.resolve resolve
+kdenlive org.kde.kdenlive
+shotcut org.shotcut.Shotcut
+bitwig com.bitwig.BitwigStudio bitwig-studio
+lmms io.lmms.LMMS
+musescore org.musescore.MuseScore mscore
+guitarpro com.arobas_music.GuitarPro
+figma io.github.Figma_Linux.figma_linux figma-linux
+penpot com.authormore.penpotdesktop
+canva com.canva.Canva
+affinity com.serif.affinity
+photopea com.github.vikdevelop.photopea_app
+freecad org.freecad.FreeCAD org.freecadweb.FreeCAD
+openscad org.openscad.OpenSCAD
+kicad org.kicad.KiCad
+arduino cc.arduino.arduinoide arduino-ide cc.arduino.IDE2
+raspberrypi org.raspberrypi.rpi-imager rpi-imager
+notion notion-app notion-app-enhanced io.github.notion_enhancer
+logseq com.logseq.Logseq
+joplin net.cozic.joplin_desktop joplin-desktop
+evernote com.evernote.Evernote
+simplenote com.simplenote.Simplenote
+todoist com.todoist.Todoist
+trello com.trello.Trello
+linear app.linear.Linear
+jira com.atlassian.jira
+zotero org.zotero.Zotero
+anki net.ankiweb.Anki
+duolingo com.duolingo.Duolingo
+lutris net.lutris.Lutris
+heroicgameslauncher:#7a5cf0 com.heroicgameslauncher.hgl heroic
+epicgames:#4a4f66 com.epicgames.launcher epic-games
+gogdotcom:#8b3fd1 com.gog.galaxy gog
+itchdotio itch io.itch.itch
+modrinth com.modrinth.ModrinthApp modrinth-app
+curseforge com.curseforge.CurseForge
+roblox:#4a86ff org.vinegarhq.Sober sober roblox-player
+robloxstudio org.vinegarhq.Vinegar vinegar roblox-studio
+retroarch:#5b5f78 org.libretro.RetroArch com.libretro.RetroArch
+protondb com.vysp3r.ProtonPlus net.davidotek.pupgui2
+steamdeck com.steamdeckrepo.manager
+xbox io.github.unknownskl.greenlight
+playstation re.chiaki.Chiaki io.github.streetpea.Chiaki4deck chiaki
+ubisoft com.ubisoft.connect
+ea com.ea.app
+battledotnet net.battle.App battlenet
+riotgames com.riotgames.client
+osu sh.ppy.osu
+counterstrike:#de9b35 cs2 steam_icon_730
+dota2 steam_icon_570
+wine org.winehq.Wine wine-winecfg
+intellijidea:#fe315d com.jetbrains.IntelliJ-IDEA-Ultimate com.jetbrains.IntelliJ-IDEA-Community idea jetbrains-idea intellij-idea-community intellij-idea-ultimate jetbrains-idea-ce
+pycharm:#21d789 com.jetbrains.PyCharm-Professional com.jetbrains.PyCharm-Community jetbrains-pycharm pycharm-community pycharm-professional jetbrains-pycharm-ce
+webstorm:#07c3f2 com.jetbrains.WebStorm jetbrains-webstorm
+clion:#21d789 com.jetbrains.CLion jetbrains-clion
+rider:#dd1265 com.jetbrains.Rider jetbrains-rider
+goland:#087cfa com.jetbrains.GoLand jetbrains-goland
+phpstorm:#b345f1 com.jetbrains.PhpStorm jetbrains-phpstorm
+datagrip:#22d88f com.jetbrains.DataGrip jetbrains-datagrip
+jetbrains:#e8418c com.jetbrains.Toolbox jetbrains-toolbox
+androidstudio com.google.AndroidStudio android-studio studio
+sublimetext com.sublimetext.three sublime-text sublime_text
+vim gvim org.vim.Vim
+neovim nvim io.neovim.nvim neovide
+gnuemacs emacs org.gnu.emacs
+helix com.helix_editor.Helix
+lapce dev.lapce.lapce
+cursor:#5b6078 com.cursor.Cursor cursor-ide co.anysphere.cursor
+windsurf:#17b890 com.codeium.windsurf
+eclipseide:#5b4b9e org.eclipse.Java eclipse
+apachenetbeanside org.apache.netbeans netbeans
+jupyter org.jupyter.JupyterLab jupyterlab-desktop
+rstudio org.rstudio.RStudio
+codeblocks org.codeblocks.codeblocks
+qt org.qt-project.qtcreator QtProject-qtcreator qtcreator io.qt.QtCreator
+octave org.octave.Octave
+github:#6e5bd6 io.github.shiftey.Desktop github-desktop
+gitkraken com.axosoft.GitKraken
+gitlab com.gitlab.GitLab
+docker docker-desktop com.docker.desktop
+postman com.getpostman.Postman
+insomnia rest.insomnia.Insomnia
+hoppscotch io.hoppscotch.Hoppscotch
+bruno com.usebruno.Bruno
+dbeaver:#8a6248 io.dbeaver.DBeaverCommunity dbeaver-ce
+filezilla org.filezillaproject.Filezilla
+mongodb com.mongodb.Compass mongodb-compass
+redis com.redis.RedisInsight redisinsight
+postgresql org.pgadmin.pgadmin4 pgadmin4
+wireshark org.wireshark.Wireshark
+burpsuite com.portswigger.BurpSuite burpsuite-community
+godotengine org.godotengine.Godot godot
+unity:#5b6078 com.unity.UnityHub unityhub unity-editor
+unrealengine:#4a5278 com.epicgames.UnrealEngine ue4editor
+virtualbox org.virtualbox.VirtualBox
+qemu virt-manager org.virt_manager.virt-manager
+alacritty Alacritty org.alacritty.Alacritty
+wezterm org.wezfurlong.wezterm
+warp dev.warp.Warp
+libreoffice libreoffice-startcenter org.libreoffice.LibreOffice libreoffice-main
+onlyoffice org.onlyoffice.desktopeditors onlyoffice-desktopeditors
+thunderbird org.mozilla.Thunderbird net.thunderbird.Thunderbird
+protonmail com.proton.Mail proton-mail ch.protonmail.protonmail-bridge
+protonvpn com.protonvpn.www proton-vpn-logo protonvpn-app
+bitwarden com.bitwarden.desktop
+1password com.onepassword.OnePassword
+keepassxc org.keepassxc.KeePassXC
+nextcloud com.nextcloud.desktopclient.nextcloud
+dropbox com.dropbox.Client
+syncthing me.kozec.syncthingtk syncthing-gtk com.github.zocker_160.SyncThingy
+qbittorrent org.qbittorrent.qBittorrent
+transmission com.transmissionbt.Transmission transmission-gtk
+deluge org.deluge_torrent.deluge
+tailscale:#5b6078 dev.deedles.Trayscale
+mullvad net.mullvad.MullvadVPN mullvad-vpn
+nordvpn com.nordvpn.NordVPN
+expressvpn com.expressvpn.ExpressVPN
+wireguard com.wireguard.WireGuard
+jellyfin com.github.iwalton3.jellyfin-media-player org.jellyfin.JellyfinDesktop
+plex tv.plex.PlexDesktop plex-desktop
+kodi tv.kodi.Kodi
+mpv io.mpv.Mpv
+stremio com.stremio.Stremio
+netflix com.netflix.Netflix
+youtube com.google.YouTube io.freetubeapp.FreeTube freetube
+twitch com.chatterino.chatterino
+tidal:#5b6078 com.mastermindzh.tidal-hifi tidal-hifi
+deezer dev.aunetx.deezer deezer-desktop
+youtubemusic com.github.th_ch.youtube_music app.ytmdesktop.ytmdesktop youtube-music
+applemusic sh.cider.Cider cider
+soundcloud com.soundcloud.SoundCloud
+audiobookshelf io.audiobookshelf.App
+zoom us.zoom.Zoom Zoom
+microsoftteams com.github.IsmaelMartinez.teams_for_linux teams-for-linux teams
+skype com.skype.Client skypeforlinux
+element im.riot.Riot element-desktop
+session network.loki.Session session-desktop
+wire com.wire.WireDesktop wire-desktop
+threema ch.threema.threema-web-desktop
+viber com.viber.Viber
+line com.line.LINE
+wechat com.tencent.WeChat
+qq com.qq.QQ
+mattermost com.mattermost.Desktop mattermost-desktop
+teamspeak com.teamspeak.TeamSpeak com.teamspeak.TeamSpeak3 teamspeak3
+mumble info.mumble.Mumble
+guilded com.guilded.Guilded
+gmail com.google.Gmail
+googlecalendar com.google.Calendar
+googledrive com.google.Drive
+googlegemini com.google.Gemini
+googleearth com.google.EarthPro google-earth-pro
+perplexity ai.perplexity.Perplexity
+openai:#10a37f com.openai.ChatGPT chatgpt
+ollama:#5b6078 com.ollama.Ollama com.jeffser.Alpaca
+lmstudio ai.elementlabs.lmstudio lm-studio
+anydesk com.anydesk.Anydesk
+teamviewer com.teamviewer.TeamViewer
+rustdesk com.rustdesk.RustDesk
+flathub io.github.flattool.Warehouse com.github.tchx84.Flatseal
+nvidia nvidia-settings
+# Drawings of our own, in tools/logos.
+rbxnative:#6b6f80 io.github.chteau.rbx_native.Editor
+rustudio:#f74c00 rustudio-org.rustudio
+quake3:#c22a20 steam_icon_2200 ioquake3 org.ioquake3.ioquake3 quake3e io.github.ec_.Quake3e.OpenArena
+garrysmod:#1194f0 steam_icon_4000 gmod
+# Games: cs2 and the like are window names, steam_icon_N is what Steam calls them.
+leagueoflegends com.leagueoflegends.League
+valorant com.riotgames.valorant
+fortnite com.epicgames.fortnite
+pubg:#f2a900 steam_icon_578080
+rockstargames com.rockstargames.launcher rockstar-games-launcher
+nintendoswitch org.ryujinx.Ryujinx ryujinx io.github.ryubing.Ryujinx
+cdprojekt com.cdprojektred.launcher

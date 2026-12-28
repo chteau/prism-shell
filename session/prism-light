@@ -1,0 +1,137 @@
+#!/usr/bin/python3 -I
+"""White light through a prism, painted in the terminal with quarter-block pixels. Used by the installer."""
+import math, os, re, select, sys, termios, time, tty
+cols, rows = os.get_terminal_size()
+W = min(cols, 220); H = min(int(W * 0.46), (rows - 8) * 2, 68) // 2 * 2
+if W < 60 or H < 24: sys.exit(1)
+SPECTRUM = [(255, 62, 92), (255, 138, 60), (255, 222, 92), (96, 236, 138), (70, 214, 250), (84, 124, 255), (188, 92, 255)]
+def ramp(t):
+    t = min(max(t, 0), 1) * (len(SPECTRUM) - 1); i = min(int(t), len(SPECTRUM) - 2); f = t - i
+    return [((a + (b - a) * f) / 255) ** 1.35 for a, b in zip(SPECTRUM[i], SPECTRUM[i + 1])]
+def background():
+    """The terminal's own colour, so the glow melts into it. Not every terminal answers."""
+    try:
+        old = termios.tcgetattr(0); tty.setcbreak(0)
+        try:
+            sys.stdout.write("\033]11;?\033\\"); sys.stdout.flush(); said = b""
+            while select.select([0], [], [], 0.15)[0] and not said.endswith((b"\\", b"\a")): said += os.read(0, 64)
+        finally: termios.tcsetattr(0, termios.TCSANOW, old)
+        found = re.search(rb"rgb:(\w+)/(\w+)/(\w+)", said)
+        if found: return [int(v[:2], 16) for v in found.groups()]
+    except (termios.error, OSError): pass
+    return [10, 10, 16]
+BACK = background(); PALE = sum(BACK) > 300
+if PALE: BACK = [12, 12, 20] # light needs the dark: paint the whole picture
+def soft(x): x = min(max(x, 0), 1); return x * x * (3 - 2 * x)
+
+# Where everything is, in pixels.
+high = H * 0.84; half = high / math.sqrt(3); cx = W * 0.40
+TOP, LEFT, RIGHT = (cx, H * 0.06), (cx - half, H * 0.06 + high), (cx + half, H * 0.06 + high)
+def on(a, b, t): return a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t
+ENTER = on(TOP, LEFT, 0.50); SOURCE = (-4, ENTER[1] + (ENTER[0] + 4) * 0.27)
+def leave(t): return on(TOP, RIGHT, 0.40 + 0.17 * t)
+FALL = math.atan2(H * 0.95 - leave(1)[1], W - leave(1)[0]) # the violet ends in the corner
+def angle(t): return FALL * (0.12 + 0.88 * t)
+def edge(p, a, b):  # signed distance, positive inside (corners go clockwise)
+    x, y = b[0] - a[0], b[1] - a[1]
+    return (x * (p[1] - a[1]) - y * (p[0] - a[0])) / math.hypot(x, y)
+def segment(p, a, b):
+    x, y = b[0] - a[0], b[1] - a[1]; t = min(max(((p[0] - a[0]) * x + (p[1] - a[1]) * y) / (x * x + y * y), 0), 1)
+    return math.hypot(p[0] - a[0] - x * t, p[1] - a[1] - y * t)
+def band(cross):  # which colour passes here: finds t in a fan where cross(t) changes sign
+    lo, hi = -0.6, 1.6
+    for _ in range(11):
+        mid = (lo + hi) / 2
+        if cross(mid) > 0: lo = mid
+        else: hi = mid
+    return (lo + hi) / 2
+beam = math.dist(SOURCE, ENTER); inside_length = math.dist(ENTER, leave(0.5)); DONE = beam + inside_length + (W - leave(0)[0]) * 1.12
+
+def cover(d): return soft(0.5 - d / 1.1) # 1 inside a shape, 0 outside, smooth over about a pixel
+SIDES = (((TOP, RIGHT), (1.0, 0.80, 0.95)), ((RIGHT, LEFT), (0.80, 0.78, 1.0)), ((LEFT, TOP), (0.76, 0.96, 1.0)))
+
+def sample(p):
+    """Light that is always there, light that arrives, and how far it travels to get here. No glow outside
+    the shapes: a terminal can only draw it as dark steps."""
+    d = [edge(p, *side) for side, _ in SIDES]; inner = min(d)
+    glass = [0.0] * 3; lit = [0.0] * 3; far = 0.0
+    if inner > 0:
+        down = (p[1] - TOP[1]) / high; across = (p[0] - LEFT[0]) / (2 * half)
+        glass = [(0.13 + 0.07 * across) * (1.15 - 0.55 * down), (0.15 - 0.02 * across) * (1.15 - 0.55 * down), 0.30 * (1.10 - 0.35 * down)]
+        far = beam + math.dist(p, ENTER); way = min(max((p[0] - ENTER[0]) / (leave(0.5)[0] - ENTER[0]), 0), 1)
+        if p[0] > ENTER[0] - 1:
+            off = min(segment(p, ENTER, leave(0)), segment(p, ENTER, leave(1)))
+            t = band(lambda t: (lambda e: (e[0] - ENTER[0]) * (p[1] - ENTER[1]) - (e[1] - ENTER[1]) * (p[0] - ENTER[0]))(leave(t)))
+            power = 1.5 * (1 if 0 <= t <= 1 and way < 1 else cover(off - 0.7)); mix = soft(way * 1.1)
+            lit = [power * (1 - mix + mix * c) for c in ramp(t)]
+    elif d[0] < 0 and p[0] > TOP[0]:
+        t = band(lambda t: (lambda e, a: math.cos(a) * (p[1] - e[1]) - math.sin(a) * (p[0] - e[0]))(leave(t), angle(t)))
+        start = leave(min(max(t, 0), 1)); far = beam + inside_length + math.dist(p, start); near = angle(0 if t < 0 else 1)
+        off = 0 if 0 <= t <= 1 else segment(p, start, (start[0] + W * math.cos(near), start[1] + W * math.sin(near)))
+        lit = [3.0 * cover(off) * c for c in ramp(t)]
+    elif d[2] < 0:
+        far = math.dist(SOURCE, p); lit = [2.2 * cover(segment(p, SOURCE, ENTER) - 0.75)] * 3
+    for side, tint in SIDES:
+        c = cover(segment(p, *side) - 0.62)
+        if c: glass = [v * (1 - c) + 1.25 * t * c for v, t in zip(glass, tint)]; lit = [v * (1 - 0.6 * c) for v in lit]
+    return glass, lit, far
+
+# Two pixels across and two down in every character.
+pixels = []
+for y in range(H):
+    for x in range(2 * W):
+        parts = [sample((x / 2 + i, y + j)) for i, j in ((0.12, 0.15), (0.38, 0.4), (0.12, 0.65), (0.38, 0.9))]
+        glass, lit = ([sum(s[k][c] for s in parts) / 4 for c in range(3)] for k in (0, 1))
+        pixels.append((glass, lit, max(s[2] for s in parts)) if max(glass) + max(lit) > 0.02 else None)
+BLOCKS = " ▗▖▄▝▐▞▟▘▚▌▙▀▜▛█"  # top left 8, top right 4, bottom left 2, bottom right 1
+EMPTY = (0, 0, 0)
+def frame(light, shine, glow):
+    canvas = []; exp, sin = math.exp, math.sin
+    for spot in pixels:
+        if spot is None: canvas.append(EMPTY); continue
+        (g0, g1, g2), (l0, l1, l2), far = spot
+        k = soft((light - far) / 7 + 0.5) * (1 + shine * sin(far * 0.16 - light * 0.30)) if light > far - 4 else 0
+        r, g, b = g0 * glow + l0 * k, g1 * glow + l1 * k, g2 * glow + l2 * k
+        if max(r, g, b) < 0.17: canvas.append(EMPTY); continue
+        canvas.append((1 - exp(-1.6 * r), 1 - exp(-1.6 * g), 1 - exp(-1.6 * b)))
+    out = []; b0, b1, b2 = BACK
+    def ink(c): return f"{int(b0 + (255 - b0) * c[0])};{int(b1 + (255 - b1) * c[1])};{int(b2 + (255 - b2) * c[2])}"
+    for y in range(0, H, 2):
+        line = []; last = None; top = y * 2 * W; low = top + 2 * W
+        for x in range(0, 2 * W, 2):
+            four = canvas[top + x], canvas[top + x + 1], canvas[low + x], canvas[low + x + 1]
+            if max(map(max, four)) < 0.006 and not PALE: style, mark = "0", " "
+            else:
+                bits = 0
+                # The widest channel decides which pixels belong together.
+                spans = [max(c[n] for c in four) - min(c[n] for c in four) for n in (0, 1, 2)]; n = spans.index(max(spans))
+                if spans[n] > 0.02:
+                    middle = (max(c[n] for c in four) + min(c[n] for c in four)) / 2
+                    bits = sum(bit for c, bit in zip(four, (8, 4, 2, 1)) if c[n] > middle)
+                front = [c for c, bit in zip(four, (8, 4, 2, 1)) if bits & bit]; rest = [c for c, bit in zip(four, (8, 4, 2, 1)) if not bits & bit]
+                mean = lambda cs: [sum(c[n] for c in cs) / len(cs) for n in (0, 1, 2)]
+                # Untouched pixels stay the terminal's own background, see-through or not.
+                clear = not PALE and all(c is EMPTY for c in rest)
+                style = ("0" if clear else f"48;2;{ink(mean(rest))}") + (f";38;2;{ink(mean(front))}" if front else ""); mark = BLOCKS[bits]
+            if style != last: line.append(f"\033[{style}m"); last = style
+            line.append(mark)
+        out.append("".join(line) + "\033[0m")
+    return "\n".join(out)
+def title(shown):
+    name = "P   R   I   S   M"; pad = " " * max(0, int(cx - len(name) / 2)); text = ""
+    for i, c in enumerate(name):
+        r, g, b = (int(255 * (0.45 + 0.55 * v) * shown) for v in ramp(i / (len(name) - 1))); text += f"\033[1;38;2;{r};{g};{b}m{c}"
+    return pad + text + "\033[0m\033[K"
+put = lambda s: (sys.stdout.write(s), sys.stdout.flush())
+put("\033[?25l\n")
+try:
+    begin = time.monotonic(); first = True; LENGTH = 2.6
+    while True:
+        now = min(time.monotonic() - begin, LENGTH)
+        light = -8 + (DONE + 30) * min(max(now - 0.35, 0) / 1.35, 1) ** 0.9 + max(now - 1.7, 0) * 40
+        shine = 0.16 * soft((LENGTH - now) / 0.7)
+        put("\033[?2026h" + ("" if first else f"\033[{H // 2 + 1}A\r") + frame(light, shine, soft(now / 0.45)) + "\n" + title(soft((now - 1.2) / 0.8)) + "\n\033[?2026l")
+        first = False
+        if now >= LENGTH: break
+        time.sleep(0.004)
+finally: put("\033[0m\n\033[?25h")

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 260" role="img" aria-label="Prism">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0b0b12"/><stop offset="1" stop-color="#191428"/></linearGradient>
+    <linearGradient id="in" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#fff"/></linearGradient>
+  </defs>
+  <rect width="960" height="260" rx="28" fill="url(#bg)"/>
+  <path d="M0 172L318 128" stroke="url(#in)" stroke-width="4"/>
+  <g opacity=".9">
+    <path d="M400 116L960 134V152L400 120Z" fill="#ff7eb6"/><path d="M400 120L960 152V170L400 124Z" fill="#fab387"/>
+    <path d="M400 124L960 170V188L400 128Z" fill="#a6e3a1"/><path d="M400 128L960 188V206L400 132Z" fill="#89dceb"/>
+    <path d="M400 132L960 206V224L400 136Z" fill="#89b4fa"/><path d="M400 136L960 224V242L400 140Z" fill="#cba6f7"/>
+  </g>
+  <path d="M360 46L278 190H360Z" fill="#dcc2ff" fill-opacity=".34"/><path d="M360 46L442 190H360Z" fill="#9a6be0" fill-opacity=".5"/>
+  <path d="M360 46L442 190H278Z" fill="none" stroke="#fff" stroke-opacity=".75" stroke-width="2.5" stroke-linejoin="round"/>
+  <text x="500" y="98" font-family="Fira Sans, Inter, sans-serif" font-size="58" font-weight="600" letter-spacing="16" fill="#e4e6f4">PRISM</text>
+</svg>

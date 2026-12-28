@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Files
+Comment=Prism file manager
+Exec=/opt/prism/prism files %f
+Icon=prism-files
+Categories=System;FileManager;
+MimeType=inode/directory;

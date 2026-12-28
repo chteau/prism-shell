@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Runs the shell and checks that it really appeared on screen. If not, records why and
+# retries with a safer drawing mode. The mode that worked is tried first next time.
+C="${XDG_CACHE_HOME:-$HOME/.cache}/prism"; LOG="$C/start.log"; mkdir -p "$C"
+modes=(normal single-thread no-explicit-sync software)
+last="$(cat "$C/mode" 2>/dev/null)"
+[ -n "$last" ] && modes=("$last" $(printf '%s\n' "${modes[@]}" | grep -vx "$last"))
+run() {
+  case "$1" in
+  normal) "${@:2}" ;;
+  single-thread) QSG_RENDER_LOOP=basic "${@:2}" ;;
+  no-explicit-sync) __NV_DISABLE_EXPLICIT_SYNC=1 "${@:2}" ;;
+  software) QT_QUICK_BACKEND=software "${@:2}" ;;
+  esac
+}
+shown() { [ -z "$PRISM_FAKE_HIDDEN" ] && niri msg --json layers 2>/dev/null | grep -q '"prism-wallpaper"'; }
+echo "=== $(date '+%F %T')" > "$LOG"
+for mode in "${modes[@]}"; do
+  run "$mode" "$@" >> "$LOG" 2>&1 & job=$!
+  for _ in $(seq 16); do sleep 0.5; shown && break; kill -0 $job 2>/dev/null || break; done
+  if shown; then
+    echo "mode $mode: on screen" >> "$LOG"; echo "$mode" > "$C/mode"
+    # Come back after a crash, but not after a normal stop, and not in an endless loop.
+    for _ in 1 2 3 4 5; do
+      wait $job; code=$?
+      [ $code = 139 ] || [ $code = 134 ] || exit
+      echo "$(date +%T) crashed ($code), restarting" >> "$LOG"; sleep 1
+      run "$mode" "$@" >> "$LOG" 2>&1 & job=$!
+    done
+    wait $job; exit
+  fi
+  { echo "mode $mode: NOT on screen"; niri msg layers
+    for p in $job $(pgrep -P $job); do for t in /proc/$p/task/*; do echo "  $(cat $t/comm) $(cat $t/wchan)"; done; done; } >> "$LOG" 2>&1
+  pkill -P $job; kill $job 2>/dev/null; wait $job 2>/dev/null
+done

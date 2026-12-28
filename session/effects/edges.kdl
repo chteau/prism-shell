@@ -1,0 +1,2 @@
+// The focused window's outline runs through the whole spectrum.
+layout { border { active-gradient from="#89dcebb0" to="#f5c2e7b0" angle=120 relative-to="workspace-view" in="oklch longer hue"; }; }

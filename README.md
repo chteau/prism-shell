@@ -1,0 +1,121 @@
+![Prism](docs/prism.svg)
+
+# Prism
+
+A liquid glass desktop for Linux, for people who write code all day and play games all night. White light goes in, your desktop comes out.
+
+It replaces GNOME: a notch, a taskbar, notifications, desktop widgets, a lock screen, a login screen, a file manager. Underneath are [niri](https://github.com/niri-wm/niri) (the compositor, lightly patched) and [Quickshell](https://quickshell.org) (the toolkit).
+
+Is it a bit much? Yes. That is the point.
+
+> **Status:** young, and built for one machine: Pop!_OS 24.04, an NVIDIA card, two 1080p screens. It runs a real desktop every day, but expect rough edges on anything else. Keep your old session installed.
+
+## What's in it
+
+- **The notch**: launcher, projects, games, clipboard history, music, per-app volume, calendar and system stats, all in one place at the top.
+- **A launcher that does more**: apps, files, sums (`12,5*(3+1)`) and project commands (`myapp build`).
+- **Desktop widgets**: recent Claude Code conversations, time spent on code and on games, your Steam library, your projects, and the pull requests and issues waiting for you (through `gh`).
+- **Game mode**: starts with your game, quiets notifications, restores your headset, gets out of the way.
+- **Prism title bars**: cut-crystal window buttons on real, blurred glass, iridescent like an opal.
+- **One icon family**: glass app tiles with their colours splitting at the edges, folders, files, and a single set of lines for every toolbar. About 200 other apps get their logo in white, on glass in their own colour; any app Prism does not know keeps its own icon, on matching glass.
+- **A wallpaper like water**: the cursor leaves a wake that splits the light.
+- **Refraction**: windows open and close as red, green and blue light travelling apart.
+- **A drop-down terminal**, a wallpaper picker that recolours everything, a screenshot tool, a file manager, and a lock screen that survives its own crashes.
+
+Every effect has a switch in the system panel, or from a terminal:
+
+```sh
+prism effects                 # what is on
+prism effects light off       # opening and closing animations
+prism effects edges off       # spectrum outline on the focused window
+prism effects ripple off      # wake in the wallpaper
+prism effects icons off       # Prism icons in every app
+prism effects mono on         # app icons without their colours
+prism effects bars off        # Prism title bars in GTK apps (adds a marked block to ~/.config/gtk-*/gtk.css)
+```
+
+## Install
+
+You need Ubuntu 24.04 or something based on it, on x86-64, and about 15 GB of disk to build.
+
+```sh
+sudo apt install build-essential clang cmake ninja-build pkg-config git curl python3 imagemagick libglib2.0-bin libwayland-dev wayland-protocols libxkbcommon-dev libxkbcommon-x11-dev libpango1.0-dev libcairo2-dev libglib2.0-dev libegl-dev libgles-dev libgl-dev libvulkan-dev libx11-dev libxcb1-dev libxcb-cursor0 libdbus-1-dev libfontconfig-dev libpolkit-agent-1-dev librsvg2-bin libcli11-dev libdisplay-info-dev libdrm-dev libevdev-dev libgbm-dev libinput-dev libjemalloc-dev libmtdev-dev libpam0g-dev libpciaccess-dev libpipewire-0.3-dev libseat-dev libspa-0.2-dev libsystemd-dev libudev-dev libwacom-dev libxcb-cursor-dev libxcb-image0-dev libxcb-render-util0-dev libxcb-render0-dev libxcb-shm0-dev libxcb-util-dev spirv-tools
+```
+
+You also need [Rust](https://rustup.rs) and [uv](https://docs.astral.sh/uv/). Then:
+
+```sh
+./setup-toolchain.sh          # downloads the sources and a private Qt into .toolchain
+./build-niri.sh
+./build-quickshell.sh
+./package.sh                  # collects it all into dist/
+sudo dist/install.sh session  # adds "Prism" to your login screen's session list
+```
+
+Log out, pick **Prism** in the login screen's session menu (the gear on GNOME's), and log in.
+
+### Coming from KDE or another desktop
+
+Prism is a session of its own, not a theme: it sits next to KDE Plasma, GNOME or anything else, and you choose at login. It does not run inside them. The installer uses `apt`, so it needs Ubuntu 24.04 or something based on it (Kubuntu, KDE neon, Pop!_OS, Mint 22). On other systems you can build it, but you will have to install its files by hand. KDE and other Qt apps keep their own title bars.
+
+Once you have logged in to it without trouble, you can make the login screen Prism too:
+
+```sh
+sudo /opt/prism/install.sh login
+```
+
+If that ever fails, press `Ctrl+Alt+F3`, log in, and run `sudo /opt/prism/install.sh undo-login && sudo reboot`.
+
+To remove Prism, run `prism effects bars off` and `prism effects icons off`, then `sudo /opt/prism/install.sh undo-login` (if you installed the login screen) and `sudo /opt/prism/install.sh undo-session`.
+
+## Keys
+
+`Super` is the Windows key.
+
+| Keys | |
+|---|---|
+| `Super+A` or `Super+Space` | Launcher |
+| `Super+P` / `Super+G` / `Super+C` | Projects / games / clipboard history |
+| `Super+T` | Terminal |
+| <code>Super+`</code> (`Super+²` on AZERTY) | Drop-down terminal |
+| `Super+E` | Files |
+| `Super+L` | Lock |
+| `Super+Shift+S` or `Print` | Screenshot |
+| `Super+Shift+W` | Wallpaper |
+| `F11` or `Super+Up` | Fill the screen, with a small gap |
+| `Super+F` | True fullscreen |
+| `Super+Left` / `Super+Right` | Half of the screen |
+| `Super+V` | Tile a window, or let it float again |
+| `Super+Tab` | Everything that is open |
+| `Super+Q` | Close |
+
+## Make it yours
+
+Prism's defaults live in `/opt/prism` and are replaced when you reinstall. Your changes go in `~/.config/prism`:
+
+- `niri.kdl`: monitors, keyboard, mouse, keys and window rules, in [niri's format](https://niri-wm.github.io/niri/Configuration%3A-Introduction.html). It applies as soon as you save. Write `input { … }` and `output … { … }` on one line each and the login screen picks them up as well.
+- `ghostty`: terminal settings, in [Ghostty's format](https://ghostty.org/docs/config).
+- `env`: `PRISM_PROJECTS=~/code` (where your projects are; the default is `~/Documents/Dev`) and `PRISM_SEARCH=/data:/mnt/stuff` (more folders for the launcher to search).
+
+## What it reads
+
+Everything stays on your machine. The widgets read Claude Code's local history in `~/.claude`, Steam's local files and your projects folder. The GitHub widget asks GitHub through your own `gh` login, and does nothing without one. Clipboard history is kept in memory only and skips what password managers mark as private; some browser extensions do not mark theirs.
+
+## Where things are
+
+| | |
+|---|---|
+| `shell/` | The desktop itself, in QML, with small Python helpers |
+| `greeter/` | The login screen |
+| `session/` | niri's configuration, effects, title bars, terminal theme, lock and start scripts |
+| `patches/` | Changes to niri, xwayland-satellite and Quickshell |
+| `tools/make-icons` | Draws every icon from one line set |
+| `tools/brands.txt`, `tools/logos/` | Which logo goes with which app: add yours here |
+| `tools/make-bars` | Generates every title bar style from one design |
+| `prism` | The command that runs it all |
+
+## Licence
+
+[GPL-3.0-or-later](LICENSE), like niri. The patches follow the licence of the project they change: niri GPL-3.0-or-later, xwayland-satellite MPL-2.0, Quickshell LGPL-3.0. `session/niri-session`, `niri.service` and `niri-shutdown.target` come from niri. The Inter fonts in `greeter/fonts` are under the [SIL Open Font License](greeter/fonts/OFL.txt). The icons are drawn from [Lucide](https://lucide.dev) (ISC); its licence is copied next to them when they are built. App logos come from [Simple Icons](https://simpleicons.org) (CC0); they remain trademarks of their owners, who have nothing to do with Prism. The RbxNative and [RuStudio](https://github.com/rustudio-org/rustudio) logos come from those projects (MIT), the Quake III and Garry's Mod ones from [Papirus](https://github.com/PapirusDevelopmentTeam/papirus-icon-theme) (GPL-3.0).
+
+Colours borrowed from [Catppuccin](https://catppuccin.com).

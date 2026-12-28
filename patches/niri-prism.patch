@@ -1,0 +1,477 @@
+diff --git a/src/handlers/mod.rs b/src/handlers/mod.rs
+index 3532078..00a9fbe 100644
+--- a/src/handlers/mod.rs
++++ b/src/handlers/mod.rs
+@@ -540,6 +540,7 @@ impl ForeignToplevelHandler for State {
+     fn activate(&mut self, wl_surface: WlSurface) {
+         if let Some((mapped, _)) = self.niri.layout.find_window_and_output(&wl_surface) {
+             let window = mapped.window.clone();
++            self.unminimize_window(&window);
+             self.niri.layout.activate_window(&window);
+             self.niri.layer_shell_on_demand_focus = None;
+             self.niri.queue_redraw_all();
+@@ -828,6 +829,7 @@ impl XdgActivationHandler for State {
+                     mapped.set_urgent(true);
+                     self.niri.queue_redraw_all();
+                 } else {
++                    self.unminimize_window(&window);
+                     self.niri.layout.activate_window(&window);
+                     self.niri.layer_shell_on_demand_focus = None;
+                     self.niri.queue_redraw_all();
+diff --git a/src/handlers/xdg_shell.rs b/src/handlers/xdg_shell.rs
+index 38440c9..28145c0 100644
+--- a/src/handlers/xdg_shell.rs
++++ b/src/handlers/xdg_shell.rs
+@@ -406,6 +406,10 @@ impl XdgShellHandler for State {
+         });
+     }
+ 
++    fn minimize_request(&mut self, toplevel: ToplevelSurface) {
++        self.minimize_window(toplevel.wl_surface());
++    }
++
+     fn maximize_request(&mut self, toplevel: ToplevelSurface) {
+         if let Some((mapped, _)) = self
+             .niri
+diff --git a/src/layout/scrolling.rs b/src/layout/scrolling.rs
+index 007bcaf..0fcfcdf 100644
+--- a/src/layout/scrolling.rs
++++ b/src/layout/scrolling.rs
+@@ -554,7 +554,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
+         }
+ 
+         let (area, padding) = if mode.is_maximized() {
+-            (self.parent_area, 0.)
++            (maximized_area(self.working_area, self.options.layout.gaps), 0.)
+         } else {
+             (self.working_area, self.options.layout.gaps)
+         };
+@@ -580,7 +580,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
+         }
+ 
+         let area = if mode.is_maximized() {
+-            self.parent_area
++            maximized_area(self.working_area, self.options.layout.gaps)
+         } else {
+             self.working_area
+         };
+@@ -2883,6 +2883,12 @@ impl<W: LayoutElement> ScrollingSpace<W> {
+         true
+     }
+ 
++    pub fn is_active_maximized(&self) -> bool {
++        self.columns
++            .get(self.active_column_idx)
++            .is_some_and(|col| col.sizing_mode().is_maximized())
++    }
++
+     pub fn render_above_top_layer(&self) -> bool {
+         // Render above the top layer if we're on a fullscreen window and the view is stationary.
+         if self.columns.is_empty() {
+@@ -3212,7 +3218,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
+                 let mode = col.sizing_mode();
+ 
+                 let area = if mode.is_maximized() {
+-                    self.parent_area
++                    maximized_area(self.working_area, self.options.layout.gaps)
+                 } else {
+                     self.working_area
+                 };
+@@ -3245,7 +3251,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
+                     let mode = col.sizing_mode();
+ 
+                     let area = if mode.is_maximized() {
+-                        self.parent_area
++                        maximized_area(self.working_area, self.options.layout.gaps)
+                     } else {
+                         self.working_area
+                     };
+@@ -3399,7 +3405,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
+                     let mode = col.sizing_mode();
+ 
+                     let area = if mode.is_maximized() {
+-                        self.parent_area
++                        maximized_area(self.working_area, self.options.layout.gaps)
+                     } else {
+                         self.working_area
+                     };
+@@ -3433,7 +3439,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
+                     let mode = col.sizing_mode();
+ 
+                     let area = if mode.is_maximized() {
+-                        self.parent_area
++                        maximized_area(self.working_area, self.options.layout.gaps)
+                     } else {
+                         self.working_area
+                     };
+@@ -4418,6 +4424,7 @@ impl<W: LayoutElement> Column<W> {
+     fn update_tile_sizes_with_transaction(&mut self, animate: bool, transaction: Transaction) {
+         let sizing_mode = self.pending_sizing_mode();
+         if matches!(sizing_mode, SizingMode::Fullscreen | SizingMode::Maximized) {
++            let area = maximized_area(self.working_area, self.options.layout.gaps);
+             for (tile_idx, tile) in self.tiles.iter_mut().enumerate() {
+                 // In tabbed mode, only the visible window participates in the transaction.
+                 let is_active = tile_idx == self.active_tile_idx;
+@@ -4430,7 +4437,7 @@ impl<W: LayoutElement> Column<W> {
+                 if matches!(sizing_mode, SizingMode::Fullscreen) {
+                     tile.request_fullscreen(animate, transaction);
+                 } else {
+-                    tile.request_maximized(self.parent_area.size, animate, transaction);
++                    tile.request_maximized(area.size, animate, transaction);
+                 }
+             }
+             return;
+@@ -5172,7 +5179,7 @@ impl<W: LayoutElement> Column<W> {
+         match self.sizing_mode() {
+             SizingMode::Normal => (),
+             SizingMode::Maximized => {
+-                origin.y += self.parent_area.loc.y;
++                origin.y += maximized_area(self.working_area, self.options.layout.gaps).loc.y;
+                 return origin;
+             }
+             SizingMode::Fullscreen => return origin,
+@@ -5488,6 +5495,15 @@ fn compute_new_view_offset(
+     }
+ }
+ 
++/// Prism: maximized windows keep the struts and layout gaps around them.
++fn maximized_area(working_area: Rectangle<f64, Logical>, gaps: f64) -> Rectangle<f64, Logical> {
++    let mut area = working_area;
++    area.loc += Point::from((gaps, gaps));
++    area.size.w = f64::max(1., area.size.w - gaps * 2.);
++    area.size.h = f64::max(1., area.size.h - gaps * 2.);
++    area
++}
++
+ fn compute_working_area(
+     parent_area: Rectangle<f64, Logical>,
+     scale: f64,
+diff --git a/src/layout/tile.rs b/src/layout/tile.rs
+index 86c7eba..c82baf3 100644
+--- a/src/layout/tile.rs
++++ b/src/layout/tile.rs
+@@ -282,7 +282,7 @@ impl<W: LayoutElement> Tile<W> {
+                 if prev_sizing_mode.is_fullscreen() {
+                     tile_size.w = f64::max(tile_size.w, self.view_size.w);
+                     tile_size.h = f64::max(tile_size.h, self.view_size.h);
+-                } else if prev_sizing_mode.is_normal() && !self.border.is_off() {
++                } else if !prev_sizing_mode.is_fullscreen() && !self.border.is_off() {
+                     let width = self.border.width();
+                     tile_size.w += width * 2.;
+                     tile_size.h += width * 2.;
+@@ -303,7 +303,7 @@ impl<W: LayoutElement> Tile<W> {
+                 let expanded_from = resize
+                     .expanded_progress
+                     .map(|anim| anim.clamped_value().clamp(0., 1.))
+-                    .unwrap_or(if prev_sizing_mode.is_normal() { 0. } else { 1. });
++                    .unwrap_or(if !prev_sizing_mode.is_fullscreen() { 0. } else { 1. });
+ 
+                 // Also try to reuse the existing offscreen buffer if we have one.
+                 (
+@@ -321,7 +321,7 @@ impl<W: LayoutElement> Tile<W> {
+                 if prev_sizing_mode.is_fullscreen() {
+                     tile_size.w = f64::max(tile_size.w, self.view_size.w);
+                     tile_size.h = f64::max(tile_size.h, self.view_size.h);
+-                } else if prev_sizing_mode.is_normal() && !self.border.is_off() {
++                } else if !prev_sizing_mode.is_fullscreen() && !self.border.is_off() {
+                     let width = self.border.width();
+                     tile_size.w += width * 2.;
+                     tile_size.h += width * 2.;
+@@ -333,7 +333,7 @@ impl<W: LayoutElement> Tile<W> {
+                     0.
+                 };
+ 
+-                let expanded_from = if prev_sizing_mode.is_normal() { 0. } else { 1. };
++                let expanded_from = if !prev_sizing_mode.is_fullscreen() { 0. } else { 1. };
+ 
+                 (
+                     size,
+@@ -364,7 +364,7 @@ impl<W: LayoutElement> Tile<W> {
+                 } else {
+                     0.
+                 };
+-                let expanded_to = if self.sizing_mode.is_normal() { 0. } else { 1. };
++                let expanded_to = if !self.sizing_mode.is_fullscreen() { 0. } else { 1. };
+                 let fullscreen_progress = (fullscreen_from != fullscreen_to)
+                     .then(|| anim.restarted(fullscreen_from, fullscreen_to, 0.));
+                 let expanded_progress = (expanded_from != expanded_to)
+@@ -697,7 +697,7 @@ impl<W: LayoutElement> Tile<W> {
+             }
+         }
+ 
+-        if self.sizing_mode.is_normal() {
++        if !self.sizing_mode.is_fullscreen() {
+             0.
+         } else {
+             1.
+@@ -706,7 +706,7 @@ impl<W: LayoutElement> Tile<W> {
+ 
+     /// Returns `None` if the border is hidden and `Some(width)` if it should be shown.
+     pub fn effective_border_width(&self) -> Option<f64> {
+-        if !self.sizing_mode.is_normal() {
++        if self.sizing_mode.is_fullscreen() {
+             return None;
+         }
+ 
+@@ -959,6 +959,12 @@ impl<W: LayoutElement> Tile<W> {
+         animate: bool,
+         transaction: Option<Transaction>,
+     ) {
++        let border = if self.border.is_off() {
++            0.
++        } else {
++            self.border.width() * 2.
++        };
++        let size = Size::from((f64::max(1., size.w - border), f64::max(1., size.h - border)));
+         self.window.request_size(
+             size.to_i32_round(),
+             SizingMode::Maximized,
+diff --git a/src/layout/workspace.rs b/src/layout/workspace.rs
+index 49548a8..ef99e23 100644
+--- a/src/layout/workspace.rs
++++ b/src/layout/workspace.rs
+@@ -1680,6 +1680,11 @@ impl<W: LayoutElement> Workspace<W> {
+     }
+ 
+     pub fn is_floating_visible(&self) -> bool {
++        // Prism: a focused maximized window is in front of the floating ones too.
++        if self.floating_is_active != FloatingActive::Yes && self.scrolling.is_active_maximized() {
++            return false;
++        }
++
+         // If the focus is on a fullscreen scrolling window, hide the floating windows.
+         matches!(
+             self.floating_is_active,
+diff --git a/src/niri.rs b/src/niri.rs
+index ec40e01..5784f39 100644
+--- a/src/niri.rs
++++ b/src/niri.rs
+@@ -138,10 +138,12 @@ use crate::input::{
+ use crate::ipc::server::IpcServer;
+ use crate::layer::mapped::LayerSurfaceRenderElement;
+ use crate::layer::MappedLayer;
++use crate::layout::monitor::Monitor;
+ use crate::layout::tile::TileRenderElement;
+ use crate::layout::workspace::{Workspace, WorkspaceId};
+ use crate::layout::{
+-    HitType, Layout, LayoutElement as _, LayoutElementRenderElement, MonitorRenderElement,
++    ActivateWindow, HitType, Layout, LayoutElement as _, LayoutElementRenderElement,
++    MonitorRenderElement,
+ };
+ use crate::niri_render_elements;
+ use crate::protocols::ext_workspace::{self, ExtWorkspaceManagerState};
+@@ -971,7 +973,46 @@ impl State {
+ 
+     /// Focus a specific window, taking care of a potential active output change and cursor
+     /// warp.
++    /// Prism: a minimized window waits on the empty last workspace of its monitor.
++    pub fn minimize_window(&mut self, surface: &WlSurface) {
++        let Some((mapped, Some(output))) = self.niri.layout.find_window_and_output(surface) else {
++            return;
++        };
++        let (window, output) = (mapped.window.clone(), output.clone());
++        let on_output = |(mon, _, _): &(Option<&Monitor<Mapped>>, usize, &Workspace<Mapped>)| {
++            mon.is_some_and(|mon| *mon.output() == output)
++        };
++        let count = self.niri.layout.workspaces().filter(on_output).count();
++        let last = count.saturating_sub(1);
++        self.niri
++            .layout
++            .move_to_output(Some(&window), &output, Some(last), ActivateWindow::No);
++        if let Some((mapped, _)) = self.niri.layout.find_window_and_output_mut(surface) {
++            mapped.is_minimized = true;
++        }
++        self.niri.queue_redraw_all();
++    }
++
++    /// Prism: brings a minimized window back to the workspace shown on its monitor.
++    pub fn unminimize_window(&mut self, window: &Window) {
++        let Some(surface) = window.toplevel().map(|t| t.wl_surface().clone()) else {
++            return;
++        };
++        let Some((mapped, output)) = self.niri.layout.find_window_and_output_mut(&surface) else {
++            return;
++        };
++        if !std::mem::take(&mut mapped.is_minimized) {
++            return;
++        }
++        if let Some(output) = output.cloned() {
++            self.niri
++                .layout
++                .move_to_output(Some(window), &output, None, ActivateWindow::Yes);
++        }
++    }
++
+     pub fn focus_window(&mut self, window: &Window) {
++        self.unminimize_window(window);
+         let active_output = self.niri.layout.active_output().cloned();
+ 
+         self.niri.layout.activate_window(window);
+@@ -2258,7 +2299,11 @@ impl Niri {
+         let compositor_state = CompositorState::new_v6::<State>(&display_handle);
+         let xdg_shell_state = XdgShellState::new_with_capabilities::<State>(
+             &display_handle,
+-            [WmCapabilities::Fullscreen, WmCapabilities::Maximize],
++            [
++                WmCapabilities::Fullscreen,
++                WmCapabilities::Maximize,
++                WmCapabilities::Minimize,
++            ],
+         );
+         let xdg_decoration_state =
+             XdgDecorationState::new_with_filter::<State, _>(&display_handle, |client| {
+diff --git a/src/tests/mod.rs b/src/tests/mod.rs
+index 92a4056..f16ea43 100644
+--- a/src/tests/mod.rs
++++ b/src/tests/mod.rs
+@@ -11,3 +11,4 @@ mod layer_shell;
+ mod remove_output;
+ mod transactions;
+ mod window_opening;
++mod prism;
+diff --git a/src/tests/prism.rs b/src/tests/prism.rs
+new file mode 100644
+index 0000000..75828b5
+--- /dev/null
++++ b/src/tests/prism.rs
+@@ -0,0 +1,118 @@
++use super::*;
++use crate::layout::LayoutElement as _;
++
++#[test]
++fn padded_maximize_and_minimize() {
++    let mut f = Fixture::new();
++    f.add_output(1, (1920, 1080));
++    let id = f.add_client();
++    let window = f.client(id).create_window();
++    let surface = window.surface.clone();
++    window.commit();
++    f.roundtrip(id);
++    let window = f.client(id).window(&surface);
++    window.attach_new_buffer();
++    window.set_size(600, 400);
++    window.ack_last_and_commit();
++    f.double_roundtrip(id);
++
++    let (_, mapped) = f.niri().layout.windows().next().unwrap();
++    let win = mapped.window.clone();
++    let server_surface = mapped.toplevel().wl_surface().clone();
++    let place = |f: &mut Fixture| {
++        let mut all = f.niri().layout.workspaces();
++        all.find(|(_, _, ws)| ws.windows().any(|w| w.window == win)).map(|(m, i, _)| (i, m.unwrap().active_workspace_idx())).unwrap()
++    };
++    for floating in [false, true] {
++        if floating {
++            f.niri().layout.toggle_window_floating(None);
++        }
++        f.client(id).window(&surface).set_maximized();
++        f.double_roundtrip(id);
++        let got = f.client(id).window(&surface).format_recent_configures();
++        println!("floating {floating}: {got}");
++        assert!(got.contains("Maximized"));
++        assert!(got.contains("size: 1888 × 1048"), "{got}");
++        let window = f.client(id).window(&surface);
++        window.set_size(1888, 1048);
++        window.ack_last_and_commit();
++        f.double_roundtrip(id);
++        f.niri_complete_animations();
++
++        assert_eq!(place(&mut f), (0, 0));
++        f.niri_state().minimize_window(&server_surface);
++        let (at, shown) = place(&mut f);
++        assert_ne!(at, shown);
++        f.niri_state().focus_window(&win);
++        let (at, shown) = place(&mut f);
++        assert_eq!(at, shown);
++        assert!(f.niri().layout.windows().next().unwrap().1.pending_sizing_mode().is_maximized());
++        f.client(id).window(&surface).unset_maximized();
++        f.double_roundtrip(id);
++        println!("back: {}", f.client(id).window(&surface).format_recent_configures());
++        let window = f.client(id).window(&surface);
++        window.set_size(600, 400);
++        window.ack_last_and_commit();
++        f.double_roundtrip(id);
++        f.niri_complete_animations();
++    }
++}
++
++#[test]
++fn focused_maximized_window_is_in_front() {
++    let mut f = Fixture::new();
++    f.add_output(1, (1920, 1080));
++    let id = f.add_client();
++    let mut wins = Vec::new();
++    for _ in 0..2 {
++        let window = f.client(id).create_window();
++        let surface = window.surface.clone();
++        window.commit();
++        f.roundtrip(id);
++        let window = f.client(id).window(&surface);
++        window.attach_new_buffer();
++        window.set_size(600, 400);
++        window.ack_last_and_commit();
++        f.double_roundtrip(id);
++        f.niri().layout.toggle_window_floating(None);
++        f.double_roundtrip(id);
++        wins.push((surface, f.niri().layout.focus().unwrap().window.clone()));
++    }
++    let front = |f: &mut Fixture| f.niri().layout.active_workspace().unwrap().is_floating_visible();
++    assert!(front(&mut f));
++    let (surface, big) = wins[0].clone();
++    f.niri_state().focus_window(&big);
++    f.client(id).window(&surface).set_maximized();
++    f.double_roundtrip(id);
++    let window = f.client(id).window(&surface);
++    window.set_size(1888, 1048);
++    window.ack_last_and_commit();
++    f.double_roundtrip(id);
++    f.niri_complete_animations();
++    assert!(!front(&mut f));
++    f.niri_state().focus_window(&wins[1].1);
++    assert!(front(&mut f));
++    f.niri_state().focus_window(&big);
++    assert!(!front(&mut f));
++}
++
++#[test]
++fn maximized_windows_keep_clear_of_the_struts() {
++    let config = niri_config::Config::parse_mem("layout { gaps 10; struts { top 16; bottom 16; }; border { off; }; }").unwrap();
++    let mut f = Fixture::with_config(config);
++    f.add_output(1, (1920, 1080));
++    let id = f.add_client();
++    let window = f.client(id).create_window();
++    let surface = window.surface.clone();
++    window.commit();
++    f.roundtrip(id);
++    let window = f.client(id).window(&surface);
++    window.attach_new_buffer();
++    window.set_size(600, 400);
++    window.ack_last_and_commit();
++    f.double_roundtrip(id);
++    f.client(id).window(&surface).set_maximized();
++    f.double_roundtrip(id);
++    let got = f.client(id).window(&surface).format_recent_configures();
++    assert!(got.contains("size: 1900 × 1028"), "{got}");
++}
+diff --git a/src/window/mapped.rs b/src/window/mapped.rs
+index 3db1f66..02f8316 100644
+--- a/src/window/mapped.rs
++++ b/src/window/mapped.rs
+@@ -180,6 +180,9 @@ pub struct Mapped {
+     /// sizing mode.
+     is_maximized: bool,
+ 
++    /// Prism: whether the window is waiting on the last workspace.
++    pub is_minimized: bool,
++
+     /// Whether this window is pending to be maximized.
+     ///
+     /// We have to track this ourselves due to windowed fullscreen.
+@@ -305,6 +308,7 @@ impl Mapped {
+             is_pending_windowed_fullscreen: false,
+             uncommitted_windowed_fullscreen: Vec::new(),
+             is_maximized: false,
++            is_minimized: false,
+             is_pending_maximized: false,
+             uncommitted_maximized: Vec::new(),
+             focus_timestamp: None,

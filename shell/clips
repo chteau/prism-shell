@@ -1,0 +1,40 @@
+#!/usr/bin/python3 -I
+"""Clipboard history: add | list | copy <id> | remove <id> | clear. Kept in memory only, gone when you log out."""
+import hashlib, json, os, subprocess, sys, time
+DIR = os.path.join(os.environ["XDG_RUNTIME_DIR"], "prism-clips")
+KEEP, LIMIT = 50, 20 * 2**20
+def entries(): return sorted((f for f in os.listdir(DIR) if f.count(".") == 2), reverse=True)  # <time>.<hash>.<txt|png>
+def paste(*a): return subprocess.run(["wl-paste", *a], capture_output=True, timeout=5).stdout
+
+os.umask(0o077); os.makedirs(DIR, exist_ok=True)
+what = sys.argv[1]
+if what == "add":
+    text = sys.stdin.buffer.read(LIMIT + 1)
+    if os.environ.get("CLIPBOARD_STATE", "data") != "data": sys.exit()
+    types = paste("--list-types").decode().split()
+    # Password managers mark what they copy.
+    if any("passwordManagerHint" in t for t in types): sys.exit()
+    if "image/png" in types: data, kind = paste("--type", "image/png"), "png"
+    elif any(t.startswith("text/") or t in ("STRING", "UTF8_STRING") for t in types): data, kind = text, "txt"
+    else: sys.exit()
+    if not data.strip() or len(data) > LIMIT: sys.exit()
+    digest = hashlib.sha256(data).hexdigest()[:16]
+    for f in entries():
+        if f.split(".")[1] == digest: os.remove(os.path.join(DIR, f))
+    with open(os.path.join(DIR, "%d.%s.%s" % (time.time_ns(), digest, kind)), "wb") as f: f.write(data)
+    for f in entries()[KEEP:]: os.remove(os.path.join(DIR, f))
+elif what == "list":
+    out = []
+    for f in entries():
+        path = os.path.join(DIR, f)
+        if f.endswith(".png"): out.append({"id": f, "image": path, "text": "Image"})
+        else:
+            with open(path, "rb") as h: out.append({"id": f, "image": "", "text": h.read(400).decode(errors="replace").strip()})
+    print(json.dumps(out))
+elif what == "clear":
+    for f in entries(): os.remove(os.path.join(DIR, f))
+elif sys.argv[2] in entries():
+    path = os.path.join(DIR, sys.argv[2])
+    if what == "remove": os.remove(path)
+    elif what == "copy":
+        with open(path, "rb") as f: subprocess.run(["wl-copy", *(["--type", "image/png"] if path.endswith("png") else [])], stdin=f)

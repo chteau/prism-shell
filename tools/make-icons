@@ -1,0 +1,351 @@
+#!/usr/bin/env -S uv run --quiet --no-project --with fonttools==4.60.1 python
+"""Draws every Prism icon from one line set (Lucide): the shell's icon font, the symbolic icons GTK apps
+use in their toolbars, and the glass app tiles, folders and files. Needs rsvg-convert."""
+import colorsys, json, math, os, re, subprocess, sys, unicodedata
+from concurrent.futures import ThreadPoolExecutor
+from fontTools.ttLib import TTFont
+from fontTools.pens.svgPathPen import SVGPathPen
+from fontTools.pens.transformPen import TransformPen
+from fontTools import subset
+ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+LUCIDE = os.path.join(ROOT, ".toolchain/lucide/package")
+BRANDS = os.path.join(ROOT, ".toolchain/simple-icons")
+OUT, MONO = os.path.join(ROOT, "session/icons/Prism"), False
+POINTS = json.load(open(LUCIDE + "/font/codepoints.json"))
+FONT = TTFont(LUCIDE + "/font/lucide.ttf")
+CMAP, GLYPHS, EM = FONT.getBestCmap(), FONT.getGlyphSet(), FONT["head"].unitsPerEm
+BOTTOM = FONT["hhea"].descent
+
+# The shell's font answers to the code points the QML already uses.
+SHELL = {0xf002: "search", 0xf07b: "folder", 0xf11b: "gamepad-2", 0xf0ea: "clipboard-list", 0xf03e: "image", 0xf186: "moon", 0xf028: "volume-2",
+    0xf026: "volume-x", 0xf001: "music", 0xf011: "power", 0xf0a0: "hard-drive", 0xf061: "arrow-right", 0xf058: "circle-check", 0xf057: "circle-x",
+    0xf021: "refresh-cw", 0xf2db: "cpu", 0xf1f8: "trash-2", 0xf1f6: "bell-off", 0xf1ec: "calculator", 0xf192: "circle-dot", 0xf15c: "file-text",
+    0xf15b: "file", 0xf131: "mic-off", 0xf130: "mic", 0xf120: "terminal", 0xf108: "monitor", 0xf0f3: "bell", 0xf08b: "log-out", 0xf073: "calendar",
+    0xf06e: "eye", 0xf062: "arrow-up", 0xf059: "circle-help", 0xf054: "chevron-right", 0xf053: "chevron-left", 0xf051: "skip-forward", 0xf04c: "pause",
+    0xf04b: "play", 0xf048: "skip-back", 0xf023: "lock", 0xf019: "download", 0xf015: "house", 0xf00d: "x", 0xf00a: "layout-grid", 0xf008: "film"}
+
+SYMBOLIC = """
+actions action-unavailable:ban address-book-new:book-user application-exit:log-out appointment-new:calendar-plus bookmark-new:bookmark-plus call-start:phone call-stop:phone-off
+ camera-switch:switch-camera chat-message-new:message-square-plus color-select:pipette contact-new:user-plus document-edit:pencil document-new:file-plus document-open:folder-open
+ document-open-recent:history document-page-setup:file-cog document-print:printer document-print-preview:scan-search document-properties:info document-revert:undo-2 document-save:save
+ document-save-as:save-all document-send:send edit-clear:delete edit-clear-all:brush-cleaning edit-copy:copy edit-cut:scissors edit-delete:trash-2 edit-find:search edit-find-replace:replace
+ edit-paste:clipboard-paste edit-redo:redo-2 edit-select:text-cursor edit-select-all:text-select edit-undo:undo-2 find-location:locate-fixed folder-new:folder-plus font-select:type
+ format-indent-less:indent-decrease format-indent-more:indent-increase format-justify-center:text-align-center format-justify-fill:text-align-justify format-justify-left:text-align-start
+ format-justify-right:text-align-end format-text-bold:bold format-text-italic:italic format-text-strikethrough:strikethrough format-text-underline:underline format-text-plaintext:remove-formatting
+ go-bottom:arrow-down-to-line go-down:chevron-down go-first:chevron-first go-home:house go-jump:corner-down-right go-last:chevron-last go-next:chevron-right go-previous:chevron-left
+ go-top:arrow-up-to-line go-up:chevron-up help-about:info help-browser:circle-help help-contents:circle-help insert-image:image-plus insert-link:link insert-object:shapes insert-text:type
+ list-add:plus list-remove:minus list-remove-all:list-x mail-forward:forward mail-mark-important:star mail-mark-junk:flame mail-message-new:square-pen mail-reply-all:reply-all
+ mail-reply-sender:reply mail-send:send mail-send-receive:refresh-cw mark-location:map-pin media-eject:eject media-playback-pause:pause media-playback-start:play media-playback-stop:square
+ media-record:circle-dot media-seek-backward:rewind media-seek-forward:fast-forward media-skip-backward:skip-back media-skip-forward:skip-forward media-view-subtitles:captions
+ object-flip-horizontal:flip-horizontal-2 object-flip-vertical:flip-vertical-2 object-rotate-left:rotate-ccw object-rotate-right:rotate-cw object-select:check emblem-ok:check open-menu:menu
+ process-stop:x selection-mode:list-checks send-to:share-2 sidebar-show:panel-left sidebar-show-right:panel-right star-new:star system-log-out:log-out system-reboot:rotate-ccw system-run:cog
+ system-search:search system-shutdown:power system-switch-user:users tab-new:plus tools-check-spelling:spell-check value-decrease:minus value-increase:plus view-app-grid:layout-grid
+ view-conceal:eye-off view-continuous:scroll-text view-dual:columns-2 view-fullscreen:maximize view-grid:layout-grid view-list:list view-list-bullet:list view-list-ordered:list-ordered
+ view-more:ellipsis-vertical view-more-horizontal:ellipsis view-paged:file view-pin:pin view-refresh:refresh-cw view-restore:minimize view-reveal:eye view-sort-ascending:arrow-up-narrow-wide
+ view-sort-descending:arrow-down-wide-narrow zoom-fit-best:fullscreen zoom-in:zoom-in zoom-original:scan zoom-out:zoom-out emblem-system:settings preferences-system:settings
+ applications-system:settings document-export:upload document-import:download edit-rename:pencil folder-download:folder-down
+status airplane-mode:plane alarm:alarm-clock audio-volume-high:volume-2 audio-volume-medium:volume-1 audio-volume-low:volume audio-volume-muted:volume-x avatar-default:circle-user
+ battery-caution:battery-warning battery-low:battery-low battery-missing:battery battery-level-100:battery-full battery-level-100-charged:battery-charging battery-level-50:battery-medium
+ battery-level-10:battery-low bluetooth-active:bluetooth-connected bluetooth-disabled:bluetooth-off camera-disabled:video-off changes-allow:lock-open changes-prevent:lock channel-secure:lock
+ channel-insecure:lock-open content-loading:loader daytime-sunrise:sunrise daytime-sunset:sunset dialog-error:circle-x dialog-information:info dialog-password:key-round
+ dialog-question:circle-help dialog-warning:triangle-alert display-brightness:sun folder-open:folder-open folder-visiting:folder-open image-loading:image image-missing:image-off
+ mail-attachment:paperclip mail-read:mail-open mail-unread:mail media-playlist-repeat:repeat media-playlist-repeat-song:repeat-1 media-playlist-shuffle:shuffle
+ microphone-disabled:mic-off microphone-sensitivity-high:mic microphone-sensitivity-medium:mic microphone-sensitivity-low:mic microphone-sensitivity-muted:mic-off network-error:globe-x
+ network-idle:arrow-up-down network-offline:globe-off network-receive:arrow-down network-transmit:arrow-up network-transmit-receive:arrow-up-down network-vpn:shield-check
+ network-wired-disconnected:unplug network-wireless-connected:wifi network-wireless-disabled:wifi-off network-wireless-offline:wifi-off network-wireless-encrypted:lock
+ network-wireless-hotspot:router network-wireless-signal-excellent:wifi network-wireless-signal-good:wifi-high network-wireless-signal-ok:wifi-high network-wireless-signal-weak:wifi-low
+ network-wireless-signal-none:wifi-zero night-light:moon night-light-disabled:moon-star non-starred:star notifications-disabled:bell-off power-profile-balanced:scale
+ power-profile-performance:gauge power-profile-power-saver:leaf printer-error:printer-x printer-printing:printer rotation-locked:lock-keyhole screen-shared:screen-share security-high:shield-check
+ security-low:shield-alert security-medium:shield software-update-available:circle-arrow-up software-update-urgent:circle-alert starred:star system-lock-screen:lock task-due:circle-check
+ task-past-due:circle-alert user-available:circle-check user-away:clock user-busy:circle-minus user-idle:clock user-offline:circle-off user-trash-full:trash-2 weather-clear:sun
+ weather-clear-night:moon weather-few-clouds:cloud-sun weather-few-clouds-night:cloud-moon weather-fog:cloud-fog weather-overcast:cloud weather-severe-alert:triangle-alert
+ weather-showers:cloud-rain weather-showers-scattered:cloud-drizzle weather-snow:cloud-snow weather-storm:cloud-lightning weather-tornado:tornado weather-windy:wind
+places folder:folder folder-documents:file-text folder-download:download folder-music:music folder-pictures:image folder-publicshare:share-2 folder-remote:folder-symlink
+ folder-saved-search:folder-search folder-templates:layout-template folder-videos:film network-server:server network-workgroup:network user-bookmarks:bookmark user-desktop:monitor
+ user-home:house user-trash:trash-2
+devices audio-card:audio-lines audio-headphones:headphones audio-headset:headset audio-input-microphone:mic audio-speakers:speaker auth-fingerprint:fingerprint-pattern battery:battery
+ bluetooth:bluetooth camera-photo:camera camera-video:video camera-web:webcam computer:monitor display-projector:projector drive-harddisk:hard-drive drive-harddisk-solidstate:hard-drive
+ drive-harddisk-system:hard-drive drive-harddisk-usb:usb drive-multidisk:server drive-optical:disc-3 drive-removable-media:usb input-gaming:gamepad-2 input-keyboard:keyboard input-mouse:mouse
+ input-tablet:pen-tool input-touchpad:touchpad media-flash:memory-stick media-floppy:save media-optical:disc-3 media-removable:usb multimedia-player:music-2 network-wired:ethernet-port
+ network-wireless:wifi phone:smartphone printer:printer printer-network:printer scanner:scan-line tablet:tablet tv:tv video-display:monitor video-joined-displays:monitor-smartphone
+ui checkbox-checked:check checkbox-mixed:minus list-drag-handle:grip-vertical pan-down:chevron-down pan-end:chevron-right pan-start:chevron-left pan-up:chevron-up window-close:x
+ window-maximize:square window-minimize:minus window-new:app-window window-restore:copy
+mimetypes application-certificate:badge-check application-x-addon:puzzle application-x-executable:cog application-x-firmware:cpu audio-x-generic:music font-x-generic:type image-x-generic:image
+ inode-directory:folder package-x-generic:package text-x-generic:file-text text-x-script:file-code video-x-generic:film x-office-calendar:calendar x-office-document:file-text
+ x-office-presentation:presentation x-office-spreadsheet:sheet
+"""
+
+# name: (top, bottom, first glow, second glow)
+TONES = {"blue": ("#4470f0", "#141a4e", "#86dcff", "#8f5cff"), "violet": ("#8658ee", "#1e124f", "#d6b0ff", "#ff7ec8"), "graphite": ("#30324c", "#0b0c16", "#7fe3ee", "#c79bff"),
+    "teal": ("#1fa3b4", "#0a2744", "#a6ffe6", "#6aa4ff"), "pink": ("#ea5a9a", "#3b0f42", "#ffbfe0", "#a56bff"), "amber": ("#f59345", "#4b1433", "#ffe09a", "#ff6fa8"),
+    "silver": ("#4a4c5a", "#101016", "#c3c7d6", "#8a8ea2"), "green": ("#33b783", "#0a2d38", "#c0ffd4", "#5ac8ff"), "slate": ("#6b7698", "#191d33", "#d6deff", "#9a8cff"), "red": ("#ee5763", "#430f2d", "#ffbea6", "#ff6fd0")}
+# Lucide symbol, tone, whether its shapes are filled with light, then every name apps ask for it by.
+APPS = """
+prism-files:folder:blue:1 org.gnome.Nautilus system-file-manager nautilus
+prism-terminal:terminal:graphite:0 org.gnome.Terminal utilities-terminal kitty com.mitchellh.ghostty org.gnome.Console
+prism-launcher:search:violet:0
+org.gnome.TextEditor:square-pen:amber:0 accessories-text-editor org.gnome.gedit
+org.gnome.Calculator:calculator:slate:1 accessories-calculator
+org.gnome.Calendar:calendar-days:red:1 x-office-calendar
+org.gnome.clocks:clock-3:graphite:1
+org.gnome.Contacts:contact-round:amber:1 x-office-address-book
+org.gnome.Connections:screen-share:teal:1 org.remmina.Remmina preferences-desktop-remote-desktop
+org.gnome.DiskUtility:hard-drive:teal:1 gnome-disks
+org.gnome.baobab:chart-pie:violet:1
+org.gnome.Evince:book-open:red:1 evince
+org.gnome.FileRoller:file-archive:amber:1 file-roller
+org.gnome.Loupe:image:pink:1 org.gnome.eog eog
+org.gnome.Maps:map-pinned:green:0
+org.gnome.Music:music:pink:1 org.gnome.Rhythmbox3
+org.gnome.PowerStats:battery-charging:green:0 gnome-power-manager
+org.gnome.Settings:settings:slate:1 preferences-system applications-system gnome-control-center
+org.gnome.SimpleScan:scan-line:blue:0 scanner
+org.gnome.Software:shopping-bag:blue:1 system-software-install pop-shop com.system76.CosmicStore
+org.gnome.SystemMonitor:activity:green:0 utilities-system-monitor org.gnome.SystemMonitor.Devel
+io.missioncenter.MissionCenter:gauge:violet:1
+org.gnome.Weather:cloud-sun:blue:1
+org.gnome.Yelp:life-buoy:amber:1 help-browser
+org.gnome.font-viewer:type:slate:0 preferences-desktop-font
+org.gnome.seahorse.Application:key-round:violet:1 seahorse
+org.gnome.tweaks:sliders-horizontal:teal:0 gnome-tweaks
+com.mattjakeman.ExtensionManager:puzzle:violet:1
+org.gnome.Totem:clapperboard:pink:1 multimedia-video-player io.github.celluloid_player.Celluloid
+org.gnome.Photos:images:pink:1
+org.gnome.Screenshot:scan:violet:0 applets-screenshooter
+preferences-desktop-locale:languages:blue:0
+preferences-system-network:network:teal:1 network-workgroup
+input-keyboard:keyboard:slate:1 ibus-setup preferences-desktop-keyboard
+printer:printer:slate:1 system-config-printer
+session-properties:rocket:red:1
+software-properties:package-check:green:1 system-software-update update-manager
+jockey:cpu:teal:1 hardware
+jstest-gtk:gamepad-2:violet:1 applications-games input-gaming
+scrcpy:smartphone:green:1
+dialog-information:info:blue:1
+kitty:cat:amber:0
+minecraft-launcher:pickaxe:green:0 com.mojang.Minecraft minecraft
+mysql-workbench:database:blue:1 com.mysql.workbench
+vmware-workstation:layers-2:amber:1 com.vmware.Workstation vmware-player vmware
+org.remmina.Remmina:monitor-smartphone:red:1
+com.calibre_ebook.calibre:library:amber:0 calibre-gui calibre
+com.usebottles.bottles:wine:blue:0
+org.prismlauncher.PrismLauncher:gem:pink:1 prismlauncher
+io.github.ilya_zlobintsev.LACT:gauge:red:1 com.leinardi.gwe
+net.pcsx2.PCSX2:disc-3:blue:0 PCSX2 pcsx2
+net.rpcs3.RPCS3:gamepad:blue:1 rpcs3
+org.DolphinEmu.dolphin-emu:waves:blue:0 dolphin-emu
+info.cemu.Cemu:joystick:teal:1
+fr.handbrake.ghb:clapperboard:amber:1 hb-icon
+org.openshot.OpenShot:scissors:blue:0 openshot-qt
+org.rawtherapee.RawTherapee:aperture:violet:0 rawtherapee
+org.darktable.Darktable:sun-moon:slate:0 darktable
+org.kde.digikam:camera:teal:1 digikam
+com.github.PintaProject.Pinta:palette:pink:0 pinta
+org.stellarium.Stellarium:telescope:violet:0 stellarium
+org.balena.etcher:zap:green:1 balena-etcher-electron balena-etcher
+re.rizin.cutter:binary:red:0 ghidra
+netbird:network:amber:1 io.netbird.client
+winboat:sailboat:blue:1
+blackmagicraw-player:play:red:1
+blackmagicraw-speedtest:gauge:red:0
+DV_Panels:sliders-vertical:slate:0
+DV_Uninstall:trash-2:red:0
+display-im6.q16:wand-sparkles:violet:1
+ulauncher:rocket:violet:1
+libreoffice-writer:file-text:blue:1 org.libreoffice.LibreOffice.writer
+libreoffice-calc:sheet:green:1 org.libreoffice.LibreOffice.calc
+libreoffice-impress:presentation:amber:1 org.libreoffice.LibreOffice.impress
+libreoffice-draw:shapes:amber:0 org.libreoffice.LibreOffice.draw
+libreoffice-base:database:violet:1 org.libreoffice.LibreOffice.base
+libreoffice-math:sigma:slate:0 org.libreoffice.LibreOffice.math
+org.kde.dolphin:folder-open:blue:1
+org.kde.konsole:square-terminal:graphite:0 konsole
+org.kde.kate:file-pen:blue:1 kate
+org.kde.okular:book-open-text:green:1 okular
+org.kde.gwenview:image:teal:1 gwenview
+org.kde.spectacle:scan:blue:0 spectacle
+org.kde.discover:shopping-bag:violet:1 plasmadiscover
+systemsettings:settings:slate:1 org.kde.systemsettings
+org.kde.ark:file-archive:slate:1 ark
+org.kde.elisa:music:violet:1 elisa
+org.kde.kcalc:calculator:graphite:1
+org.kde.plasma-systemmonitor:activity:blue:0 ksysguard
+application-x-executable:app-window:slate:1 application-default-icon
+"""
+FOLDERS = {"folder": None, "inode-directory": None, "folder-documents": "file-text", "folder-download": "download", "folder-music": "music", "folder-pictures": "image", "folder-videos": "film",
+    "folder-publicshare": "share-2", "folder-templates": "layout-template", "user-desktop": "monitor", "user-home": "house", "folder-remote": "globe", "folder-code": "code-xml", "folder-games": "gamepad-2"}
+FILES = {"text-x-generic": ("text-align-start", "#c3cbea"), "text-x-script": ("code-xml", "#89dceb"), "application-pdf": ("book-open", "#ff8fa3"), "image-x-generic": ("image", "#f5c2e7"), "audio-x-generic": ("music", "#cba6f7"),
+    "video-x-generic": ("film", "#89b4fa"), "package-x-generic": ("package", "#fab387"), "font-x-generic": ("type", "#c3cbea"), "x-office-document": ("file-text", "#89b4fa"), "x-office-spreadsheet": ("sheet", "#a6e3a1"),
+    "x-office-presentation": ("presentation", "#fab387"), "application-x-executable-file": ("cog", "#a6e3a1"), "unknown": ("file", "#9aa3c2")}
+
+def need(name):
+    if name not in POINTS or POINTS[name] not in CMAP: sys.exit(f"Lucide has no icon called {name}")
+    return CMAP[POINTS[name]]
+def slug(title):
+    """Simple Icons' own rule for file names."""
+    for a, b in (("+", "plus"), (".", "dot"), ("&", "and")): title = title.replace(a, b)
+    return re.sub(r"[^a-z0-9]", "", unicodedata.normalize("NFD", title.lower()))
+def outline(name, size):
+    pen = SVGPathPen(GLYPHS, ntos=lambda v: f"{v:.2f}".rstrip("0").rstrip("."))
+    k = size / EM
+    GLYPHS[need(name)].draw(TransformPen(pen, (k, 0, 0, -k, 0, (EM + BOTTOM) * k)))
+    return pen.getCommands()
+def write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f: f.write(text)
+def lines(name):
+    """The drawing itself, without its colours."""
+    return re.sub(r"\s+", " ", re.search(r"<svg[^>]*>(.*)</svg>", open(f"{LUCIDE}/icons/{name}.svg").read(), re.S)[1]).strip()
+def symbol(name, x, y, size, attrs, width=1.9, fill="none"):
+    k = size / 24
+    return f'<g transform="translate({x - size / 2:.2f} {y - size / 2:.2f}) scale({k:.4f})" fill="{fill}" stroke-width="{width}" stroke-linecap="round" stroke-linejoin="round" {attrs}>{lines(name)}</g>'
+def squircle(c, r, n=5):
+    pts = []
+    for i in range(240):
+        t = i / 240 * 2 * math.pi; ct, st = math.cos(t), math.sin(t)
+        pts.append(f"{c + math.copysign(abs(ct) ** (2 / n), ct) * r:.2f} {c + math.copysign(abs(st) ** (2 / n), st) * r:.2f}")
+    return "M" + "L".join(pts) + "Z"
+DEFS = '<filter id="b" filterUnits="userSpaceOnUse" x="-160" y="-160" width="576" height="576"><feGaussianBlur stdDeviation="26"/></filter><filter id="s" filterUnits="userSpaceOnUse" x="-60" y="-60" width="376" height="376"><feGaussianBlur stdDeviation="5"/></filter><filter id="t" filterUnits="userSpaceOnUse" x="-6" y="-6" width="36" height="36"><feGaussianBlur stdDeviation=".9"/></filter>'
+def glass(h, s=.62):
+    """A tone of any hue; returns its name."""
+    hsl = lambda h, s, l: "#" + "".join(f"{round(v * 255):02x}" for v in colorsys.hls_to_rgb(h % 360 / 360, l, s))
+    key = f"{h:.0f}-{s:.2f}"
+    TONES[key] = (hsl(h, s, .47), hsl(h + 12, s, .16), hsl(h - 22, .95, .78), hsl(h + 38, .9, .68))
+    return key
+def tile(tone, inner=""):
+    top, bottom, a, b = TONES["silver"] if MONO else TONES[tone]; sq, rim = squircle(128, 112), squircle(128, 111)
+    return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><defs>{DEFS}
+<linearGradient id="g" x1=".2" y1="0" x2=".75" y2="1"><stop stop-color="{top}"/><stop offset="1" stop-color="{bottom}"/></linearGradient>
+<linearGradient id="r" x1=".2" y1="0" x2=".8" y2="1"><stop stop-color="#fff" stop-opacity=".85"/><stop offset=".35" stop-color="#fff" stop-opacity=".12"/><stop offset=".7" stop-color="{b}" stop-opacity=".25"/><stop offset="1" stop-color="{a}" stop-opacity=".8"/></linearGradient>
+<linearGradient id="h" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff" stop-opacity=".30"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+<linearGradient id="w" gradientUnits="userSpaceOnUse" x1="0" y1="2" x2="0" y2="22"><stop stop-color="#fff"/><stop offset="1" stop-color="#dfe0ff"/></linearGradient>
+<clipPath id="c"><path d="{sq}"/></clipPath></defs>
+<path d="{squircle(128, 108)}" transform="translate(0 7)" fill="#05050c" opacity=".5" filter="url(#s)"/>
+<g clip-path="url(#c)"><rect width="256" height="256" fill="url(#g)"/>
+<ellipse cx="52" cy="40" rx="78" ry="52" fill="{a}" opacity=".62" filter="url(#b)"/><ellipse cx="222" cy="206" rx="80" ry="62" fill="{b}" opacity=".72" filter="url(#b)"/><ellipse cx="60" cy="236" rx="70" ry="34" fill="{a}" opacity=".28" filter="url(#b)"/>
+<path d="M0 0H256V92C186 122 86 122 0 84Z" fill="url(#h)"/></g>
+<path d="{rim}" fill="none" stroke="url(#r)" stroke-width="2.6"/>{inner}</svg>'''
+def app(icon, tone, filled):
+    y, size = 128, 120
+    light = "#fff" if filled else "none"
+    return tile(tone, symbol(icon, 128, y + 6, size, 'stroke="#04040c" opacity=".5" filter="url(#t)"', 2)
+        # The colours leave the white light on either side, only just.
+        + symbol(icon, 126.3, y - .5, size, 'stroke="#6ff2ff" opacity=".6"', 1.75) + symbol(icon, 129.7, y + .5, size, 'stroke="#ff6ac1" opacity=".6"', 1.75)
+        + (symbol(icon, 128, y, size, 'stroke="none" fill-opacity=".20"', 0, light) if filled else "") + symbol(icon, 128, y, size, 'stroke="url(#w)"', 1.75))
+def brand(slug, colour):
+    """Another app's logo: white, on glass in its colour."""
+    path = next(p for p in (f"{ROOT}/tools/logos/{slug}.svg", *(f"{BRANDS}/{v}/package/icons/{slug}.svg" for v in ("new", "old"))) if os.path.exists(p))
+    text = open(path).read(); d = " ".join(re.findall(r'<path[^>]* d="([^"]+)"', text))
+    left, top, wide, high = map(float, re.search(r'viewBox="([^"]+)"', text)[1].split()); k = 118 / max(wide, high)
+    rule = "evenodd" if "evenodd" in text else "nonzero"
+    r, g, b = (int(colour[i:i + 2], 16) / 255 for i in (1, 3, 5)); h, _, s = colorsys.rgb_to_hls(r, g, b)
+    tone = "graphite" if max(r, g, b) - min(r, g, b) < .09 else glass(h * 360, min(1, .35 + s * .4))
+    at = lambda dx, fill, o, more="": f'<path transform="translate({128 - (left + wide / 2) * k + dx:.2f} {128 - (top + high / 2) * k:.2f}) scale({k:.4f})" fill-rule="{rule}" d="{d}" fill="{fill}" opacity="{o}" {more}/>'
+    return tile(tone, at(0, "#04040c", .4, 'filter="url(#t)"') + at(-1.2, "#6ff2ff", .5) + at(1.2, "#ff6ac1", .5) + at(0, "url(#w)", 1))
+def folder(icon):
+    mark = "" if not icon else symbol(icon, 128, 154, 62, 'stroke="#1b1748" opacity=".45"', 2.2) + symbol(icon, 128, 152.5, 62, 'stroke="#fff" opacity=".92"', 2.1)
+    front = "M20 112C20 101 28 93 39 93H217C228 93 236 101 236 112V196C236 211 225 222 210 222H46C31 222 20 211 20 196Z"
+    return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><defs>{DEFS}
+<linearGradient id="k" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#5a72e6"/><stop offset="1" stop-color="#4a2f9c"/></linearGradient>
+<linearGradient id="f" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#86b6ff"/><stop offset=".55" stop-color="#a88bf2"/><stop offset="1" stop-color="#e58fd4"/></linearGradient>
+<linearGradient id="r" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff" stop-opacity=".95"/><stop offset=".3" stop-color="#fff" stop-opacity=".2"/><stop offset="1" stop-color="#fff" stop-opacity=".35"/></linearGradient>
+<linearGradient id="p" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff" stop-opacity=".95"/><stop offset="1" stop-color="#cfd6ff" stop-opacity=".7"/></linearGradient>
+<linearGradient id="h" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff" stop-opacity=".34"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+<clipPath id="c"><path d="{front}"/></clipPath></defs>
+<rect x="26" y="108" width="204" height="118" rx="28" fill="#05050c" opacity=".5" filter="url(#s)" transform="translate(0 6)"/>
+<path d="M28 66C28 52 38 42 52 42H96C104 42 110 45 115 51L124 61C127 64 131 66 136 66H204C218 66 228 76 228 90V160H28Z" fill="url(#k)"/>
+<path d="M29 66C29 52 39 43 52 43H96C104 43 110 46 115 52L124 62C127 65 131 67 136 67H204C217 67 227 76 227 90" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="2"/>
+<rect x="44" y="78" width="168" height="60" rx="10" fill="url(#p)"/>
+<g clip-path="url(#c)"><path d="{front}" fill="url(#f)" fill-opacity=".93"/>
+<ellipse cx="50" cy="104" rx="70" ry="38" fill="#a6f6ff" opacity=".55" filter="url(#b)"/><ellipse cx="214" cy="216" rx="70" ry="40" fill="#ffb3a0" opacity=".55" filter="url(#b)"/><ellipse cx="96" cy="226" rx="66" ry="30" fill="#6a5cff" opacity=".5" filter="url(#b)"/>
+<path d="M0 90H256V132C180 152 80 150 0 128Z" fill="url(#h)"/></g>
+<path d="{front}" fill="none" stroke="url(#r)" stroke-width="2.4"/>{mark}</svg>'''
+def sheet(icon, colour):
+    page = "M62 40C62 29 71 20 82 20H150L200 70V214C200 226 191 236 180 236H82C71 236 62 226 62 214Z"
+    return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><defs>{DEFS}
+<linearGradient id="f" x1="0" y1="0" x2=".6" y2="1"><stop stop-color="#4a4f72"/><stop offset="1" stop-color="#1d1f34"/></linearGradient>
+<linearGradient id="r" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fff" stop-opacity=".8"/><stop offset=".5" stop-color="#fff" stop-opacity=".18"/><stop offset="1" stop-color="{colour}" stop-opacity=".9"/></linearGradient>
+<clipPath id="c"><path d="{page}"/></clipPath></defs>
+<path d="{page}" fill="#05050c" opacity=".45" filter="url(#s)" transform="translate(0 6)"/>
+<g clip-path="url(#c)"><path d="{page}" fill="url(#f)"/><ellipse cx="190" cy="226" rx="72" ry="56" fill="{colour}" opacity=".5" filter="url(#b)"/><ellipse cx="74" cy="34" rx="54" ry="36" fill="#cfe0ff" opacity=".28" filter="url(#b)"/></g>
+<path d="{page}" fill="none" stroke="url(#r)" stroke-width="2.4"/><path d="M150 21V56C150 64 156 70 164 70H199Z" fill="#fff" fill-opacity=".30" stroke="#fff" stroke-opacity=".5" stroke-width="1.6" stroke-linejoin="round"/>
+{symbol(icon, 131, 146, 74, f'stroke="{colour}"', 2)}</svg>'''
+
+def grey(svg):
+    """The same drawing without its colours."""
+    def flat(m):
+        r, g, b = (int(m[1][i:i + 2], 16) for i in (0, 2, 4)); v = round(.3 * r + .59 * g + .11 * b)
+        return f"#{v:02x}{v:02x}{min(255, v + 6):02x}"
+    return re.sub(r"#([0-9a-f]{6})\b", flat, svg)
+def draw_all(out):
+    """App tiles, folders and files, as a theme in `out`; returns every name an app may use."""
+    art, names = {}, {}
+    for row in APPS.strip().splitlines():
+        first, *others = row.split(); name, icon, tone, filled = first.split(":")
+        art["apps", name] = app(icon, tone, filled == "1"); names[name] = others
+    art["apps", "prism-tile"] = tile("graphite")
+    # Glass for other apps' logos, in every colour.
+    for h in range(0, 360, 15): art["apps", f"prism-tile-{h}"] = tile(glass(h))
+    colours = {}
+    for v, data in (("old", "_data"), ("new", "data")):
+        icons = json.load(open(f"{BRANDS}/{v}/package/{data}/simple-icons.json"))
+        for i in icons if isinstance(icons, list) else icons["icons"]: colours[i.get("slug") or slug(i["title"])] = "#" + i["hex"]
+    for row in open(ROOT + "/tools/brands.txt"):
+        if not row.strip() or row[0] == "#": continue
+        first, *others = row.split(); logo, _, colour = first.partition(":")
+        name, *others = others
+        art["apps", name] = brand(logo, colour or colours[logo]); names[name] = others + ([logo] if logo not in others + [name] else [])
+    for n, i in FOLDERS.items(): art["places", n] = folder(i)
+    for n, (i, c) in FILES.items(): art["mimetypes", n] = sheet(i, c)
+    # One owner per name: a drawing beats an alias, and the logos, listed last, beat the rest.
+    taken = {n for g, n in art if g == "apps"}
+    for n in reversed(list(names)):
+        names[n] = [a for a in dict.fromkeys(names[n]) if a not in taken]; taken.update(names[n])
+    sizes = (24, 32, 48, 64, 128, 256)
+    def draw(job):
+        (group, name), svg = job
+        if MONO: svg = grey(svg)
+        for s in (256,) if name.startswith("prism-tile") else sizes:
+            d = f"{out}/{s}x{s}/{group}"; os.makedirs(d, exist_ok=True)
+            subprocess.run(["rsvg-convert", "-w", str(s), "-h", str(s), "-o", f"{d}/{name}.png"], input=svg.encode(), check=True)
+            for alias in names.get(name, ()) if group == "apps" else ():
+                if os.path.lexists(f"{d}/{alias}.png"): os.remove(f"{d}/{alias}.png")
+                os.symlink(name + ".png", f"{d}/{alias}.png")
+    with ThreadPoolExecutor(os.cpu_count()) as pool: list(pool.map(draw, art.items()))
+    dirs = [(f"{s}x{s}/{g}", f"Size={s}\nType=Threshold\nContext={c}") for s in sizes for g, c in (("apps", "Applications"), ("places", "Places"), ("mimetypes", "MimeTypes"))]
+    if not MONO: dirs += [(f"symbolic/{g}", f"Size=16\nMinSize=8\nMaxSize=512\nType=Scalable\nContext={g.title()}") for g in sorted(os.listdir(out + "/symbolic"))]
+    write(out + "/index.theme", f"[Icon Theme]\nName={os.path.basename(out)}\nComment=Glass tiles and one set of lines\nInherits={'Prism,' if MONO else ''}Papirus-Dark,Adwaita,hicolor\nDirectories=" + ",".join(d for d, _ in dirs) + "\n\n" + "\n\n".join(f"[{d}]\n{t}" for d, t in dirs) + "\n")
+    return names
+def main():
+    subprocess.run(["rm", "-rf", OUT, OUT + "-Mono"], check=True)
+    group = None
+    for word in SYMBOLIC.split():
+        if ":" not in word: group = word; continue
+        name, icon = word.split(":")
+        text = f'<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><path fill="#bebebe" d="{outline(icon, 16)}"/></svg>\n'
+        write(f"{OUT}/symbolic/{group}/{name}-symbolic.svg", text)
+    global MONO
+    names = draw_all(OUT)
+    MONO = True; draw_all(OUT + "-Mono"); MONO = False
+    known = sorted({n for n in names} | {a for l in names.values() for a in l})
+    write(ROOT + "/shell/PrismIcons.js", "// Made by tools/make-icons: the apps Prism draws itself.\n.pragma library\nvar apps = " + json.dumps(known) + "\n")
+    write(OUT + "/LICENSE", open(LUCIDE + "/LICENSE").read())
+    # The shell's own font.
+    for table in ("GSUB", "GPOS", "GDEF"):
+        if table in FONT: del FONT[table]
+    options = subset.Options(); options.glyph_names = False; options.name_IDs = ["*"]
+    keep = {code: need(icon) for code, icon in SHELL.items()}
+    s = subset.Subsetter(options); s.populate(unicodes=[POINTS[i] for i in SHELL.values()]); s.subset(FONT)
+    for table in FONT["cmap"].tables: table.cmap = dict(keep)
+    for r in FONT["name"].names:
+        if r.nameID in (1, 4, 16): r.string = "Prism Icons"
+        if r.nameID == 6: r.string = "PrismIcons"
+    # Full height, nothing above or below: every icon sits in the middle of its box.
+    FONT["hhea"].ascent = FONT["OS/2"].sTypoAscender = FONT["OS/2"].usWinAscent = EM + BOTTOM
+    FONT["hhea"].descent = FONT["OS/2"].sTypoDescender = BOTTOM; FONT["OS/2"].usWinDescent = -BOTTOM; FONT["hhea"].lineGap = FONT["OS/2"].sTypoLineGap = 0
+    # The source leaves the side bearings at zero, which pushes narrow icons to the left.
+    for name in FONT.getGlyphOrder():
+        glyph = FONT["glyf"][name]; glyph.expand(FONT["glyf"]); glyph.recalcBounds(FONT["glyf"])
+        FONT["hmtx"][name] = (EM, glyph.xMin)
+    FONT.save(ROOT + "/greeter/fonts/icons.ttf")
+main()

@@ -1,0 +1,8 @@
+.toolchain/
+.cache/
+*.qsb
+tools/fullscreen-watch
+dist/
+session/icons/
+shell/PrismIcons.js
+greeter/fonts/icons.ttf

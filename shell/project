@@ -1,0 +1,33 @@
+#!/usr/bin/python3 -I
+"""project <folder>: shows the project's workspace, or opens one with Zed, Claude and a terminal."""
+import json, os, subprocess, sys, time
+path = os.path.realpath(sys.argv[1]); name = os.path.basename(path)
+def ask(what): return json.loads(subprocess.run(["niri", "msg", "--json", what], capture_output=True, text=True).stdout)
+def do(*a): subprocess.run(["niri", "msg", "action", *a], stdout=subprocess.DEVNULL)
+def open_window(*cmd, wait=8):
+    old = {w["id"] for w in ask("windows")}
+    subprocess.Popen(cmd, cwd=path, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    end = time.time() + wait
+    while time.time() < end:
+        new = [w["id"] for w in ask("windows") if w["id"] not in old]
+        if new:
+            do("move-window-to-tiling", "--id", str(new[0])); return new[0]  # projects are laid out side by side
+        time.sleep(0.1)
+
+spaces = ask("workspaces")
+mine = next((w for w in spaces if w["name"] == name), None)
+if mine:
+    do("focus-workspace", name)
+    if mine["active_window_id"] is not None: sys.exit()
+else:
+    here = next(w["output"] for w in spaces if w["is_focused"])
+    used = {w["workspace_id"] for w in ask("windows")}
+    # niri always keeps one empty workspace at the end.
+    free = max((w for w in spaces if w["output"] == here and w["id"] not in used and not w["name"]), key=lambda w: w["idx"])
+    do("focus-workspace", str(free["idx"])); do("set-workspace-name", name)
+prism = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "prism")
+shell = os.environ.get("SHELL", "/bin/bash")
+zed = os.path.expanduser("~/.local/bin/zed")
+if os.path.exists(zed): open_window(zed, "-n", path)
+open_window(prism, "terminal", path, shell, "-ic", "claude; exec " + shell)
+if open_window(prism, "terminal", path): do("consume-or-expel-window-left"); do("focus-window-up")

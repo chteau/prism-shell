@@ -1,0 +1,89 @@
+#!/usr/bin/python3 -I
+"""Writes the title bar styles (session/bars/*.css, session/ghostty/style.css) from one design.
+The window buttons are cut crystals; the bar is the notch's glass, with the colours of an opal."""
+import base64, os, subprocess
+ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+CYAN, BLUE, MAUVE, PINK = "#89dceb", "#89b4fa", "#cba6f7", "#f5c2e7"
+def crystal(left, right, light, dark, edge):
+    svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><path d="{left}" fill="{light}"/><path d="{right}" fill="{dark}"/><path d="{edge}" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width=".8" stroke-linejoin="round"/></svg>'
+    return svg
+def data(svg):
+    # PNG at twice the size: Ghostty's snap cannot read SVG.
+    png = subprocess.run(["rsvg-convert", "-w", "32", "-h", "32"], input=svg.encode(), capture_output=True, check=True).stdout
+    return 'url("data:image/png;base64,%s")' % base64.b64encode(png).decode()
+ICONS = {
+    "close": crystal("M8 1L1 8L8 15Z", "M8 1L15 8L8 15Z", "#ff9ecb", "#e8528f", "M8 1L15 8L8 15L1 8Z"),
+    "minimize": crystal("M1.5 3H8V14Z", "M14.5 3H8V14Z", "#dcc2ff", "#9a6be0", "M1.5 3H14.5L8 14Z"),
+    "maximize": crystal("M8 2V13H1.5Z", "M8 2V13H14.5Z", "#b5f0fa", "#4aa9d8", "M8 2L14.5 13H1.5Z"),
+}
+URLS = {k: data(v) for k, v in ICONS.items()}
+PLUS = data('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="2 2 20 20"><path d="M5 12H19M12 5V19" stroke="#c3cbea" stroke-width="2" stroke-linecap="round"/></svg>')
+MINT, PEACH = "#a6f0d0", "#ffc9a3"
+def opal(x, y, w, colour, a): return f"radial-gradient(ellipse {w}% 130% at {x}% {y}%, alpha({colour}, {a:.3f}), alpha({colour}, {a * .45:.3f}) 45%, transparent)"
+def bar(colour, strength=1.0):
+    # The milky patches of an opal, only just there.
+    t = .075 * strength
+    layers = [opal(6, 0, 26, CYAN, t), opal(25, 100, 24, PINK, t), opal(42, 0, 23, MINT, t * .8), opal(58, 100, 24, MAUVE, t), opal(75, 0, 22, PEACH, t * .8), opal(93, 90, 25, BLUE, t)]
+    return f"background-color: {colour}; background-image: {', '.join(layers)};"
+# See-through at the top, solid by the time the content starts, so only the bar is glass.
+HEIGHT = 44  # of every title bar; FilesWindow.qml has the same
+BODY = f"outline: none; background-color: transparent; background-image: linear-gradient(to bottom, alpha(#12121d, 0.42), alpha(#161624, 0.62) 32px, #1e1e2e {HEIGHT}px);"
+TITLE = 'font-family: "Fira Sans"; font-size: 11px; font-weight: 600; letter-spacing: 1.6px; text-transform: uppercase;'
+TITLE3 = TITLE.replace(" text-transform: uppercase;", "").replace("1.6px", "0.6px")  # GTK 3 does not know it
+# Controls stay low enough for every bar to keep that height.
+SLIM = "min-height: 22px; padding-top: 4px; padding-bottom: 4px; margin-top: 0; margin-bottom: 0;"
+def gtk4(solid, extra="", body=""):
+    # The repeated :not() outranks themes that style these buttons in detail.
+    b = "windowcontrols > button" + "".join(f":not(.p{i})" for i in range(1, 5))
+    return body + f"""headerbar {{ min-height: {HEIGHT}px; {bar(solid)} color: #e4e6f4; border: none; box-shadow: none; }}
+headerbar:backdrop {{ {bar(solid, .35)} }}
+headerbar button:not(.close):not(.minimize):not(.maximize), headerbar entry, headerbar searchbar entry {{ {SLIM} }}
+headerbar menubutton, headerbar splitbutton, headerbar viewswitcher, headerbar stackswitcher {{ margin-top: 0; margin-bottom: 0; }}
+headerbar menubutton > button, headerbar viewswitcher button > stack > box.wide {{ min-height: 22px; padding-top: 4px; padding-bottom: 4px; }}
+headerbar viewswitcher button.toggle, headerbar viewswitcher button > stack > box.wide {{ min-height: 20px; padding-top: 0; padding-bottom: 0; }}
+headerbar .title {{ {TITLE} }}
+windowcontrols {{ border-spacing: 8px; margin: 0 6px; }}
+{b} {{ min-width: 16px; min-height: 16px; padding: 0; margin: 0; border-radius: 0; background: none; box-shadow: none; opacity: 0.82; transition: opacity 120ms; }}
+{b}:hover {{ opacity: 1; }}
+{b}:backdrop {{ opacity: 0.6; }}
+{b} > image {{ min-width: 16px; min-height: 16px; padding: 0; border-radius: 0; color: transparent; background: none; box-shadow: none; -gtk-icon-size: 1px; }}
+""" + "".join(f"{b}.{k} > image {{ background: {v} center / 16px 16px no-repeat; }}\n" for k, v in URLS.items()) + extra
+def gtk3():
+    each = lambda s: f"headerbar button.titlebutton{s}, .titlebar button.titlebutton{s}"
+    # GTK 3 cannot read pictures inside the file; `effects` fills in the folder.
+    url = lambda k: f'url("@BARS@/{k}.svg")'
+    return f"window.background.csd {{ {BODY} }}\n" + f"""headerbar, .titlebar:not(headerbar) {{ min-height: {HEIGHT}px; {bar("transparent")} color: #e4e6f4; border: none; box-shadow: none; }}
+headerbar:backdrop, .titlebar:not(headerbar):backdrop {{ {bar("transparent", .35)} }}
+headerbar button:not(.titlebutton), headerbar entry, headerbar stackswitcher button {{ {SLIM} }}
+headerbar stackswitcher, headerbar .linked {{ padding-top: 0; padding-bottom: 0; margin-top: 0; margin-bottom: 0; }}
+headerbar stackswitcher button.text-button, headerbar stackswitcher button.text-button label {{ min-height: 18px; padding-top: 2px; padding-bottom: 2px; }}
+headerbar .title {{ {TITLE3} }}
+{each("")} {{ min-width: 16px; min-height: 16px; padding: 0; margin: 0 4px; border: none; border-radius: 0; background-color: transparent; box-shadow: none; color: transparent; -gtk-icon-shadow: none; opacity: 0.82; }}
+{each(":hover")} {{ opacity: 1; }}
+{each(":backdrop")} {{ opacity: 0.6; }}
+button.titlebutton image {{ color: transparent; -gtk-icon-transform: scale(0); }}
+""" + "".join(f"{each('.' + k)} {{ background-image: {url(k)}; background-size: 16px 16px; background-position: center; background-repeat: no-repeat; }}\n" for k in ICONS)
+PROGRESS = f"""progressbar, progressbar.osd {{ padding: 0; background: none; box-shadow: none; }}
+progressbar trough, progressbar.osd trough {{ min-height: 3px; border: none; border-radius: 2px; background: alpha(#ffffff, 0.07); box-shadow: none; }}
+progressbar progress, progressbar.osd progress {{ min-height: 3px; min-width: 3px; border: none; border-radius: 2px; background: linear-gradient(to right, {CYAN}, {BLUE} 30%, {MAUVE} 65%, {PINK}); box-shadow: 0 0 9px alpha({MAUVE}, 0.45); }}
+"""
+def pill(c): return f"background: {c};"
+GHOSTTY = f"""window, .background, toolbarview, .top-bar, tabbar {{ background: transparent; box-shadow: none; }}
+tabbar .box {{ min-height: {HEIGHT}px; padding-top: 0; padding-bottom: 0; {bar("alpha(#12121d, 0.35)")} box-shadow: none; }}
+tabbar .box:backdrop {{ {bar("alpha(#12121d, 0.35)", .35)} }}
+/* Tabs are glass pills. */
+tabbar tab {{ border-radius: 14px; min-height: 28px; padding: 0 16px; box-shadow: none; {pill("alpha(#ffffff, 0.06)")} }}
+tabbar tab:hover {{ {pill("alpha(#ffffff, 0.10)")} }}
+tabbar tab:selected {{ {pill("alpha(" + MAUVE + ", 0.24)")} }}
+tabbar tab label {{ font-family: "Fira Sans"; font-size: 12px; font-weight: 600; }}
+/* The + opens a tab; everything else is a right click away. */
+splitbutton > button {{ color: {CYAN}; background: none; box-shadow: none; min-width: 26px; min-height: 26px; padding: 0; margin: 0 4px; border-radius: 4px; }}
+splitbutton > button image {{ min-width: 16px; min-height: 16px; -gtk-icon-size: 1px; color: transparent; background: {PLUS} center / 16px 16px no-repeat; }}
+splitbutton > button:hover {{ background: alpha(#ffffff, 0.10); }}
+splitbutton > menubutton, splitbutton > separator, tabbar menubutton, headerbar menubutton, tabbar tabbutton, tabbar .end-action > * > button:not(.close):not(.maximize):not(.minimize) {{ opacity: 0; min-width: 0; margin: 0; padding: 0; }}
+splitbutton > menubutton button, splitbutton > menubutton arrow, tabbar menubutton button, tabbar menubutton image {{ min-width: 0; padding: 0; margin: 0; -gtk-icon-size: 1px; }}
+"""
+for name, svg in ICONS.items():
+    with open(os.path.join(ROOT, "session/bars", name + ".svg"), "w") as f: f.write(svg + "\n")
+for name, css in (("bars/gtk-3.css", gtk3()), ("bars/gtk-4.css", gtk4("transparent", body=f"window.background.csd {{ {BODY} }}\ntoolbarview > .top-bar, toolbarview > .top-bar.raised {{ background: none; border: none; box-shadow: none; }}\n")), ("ghostty/style.css", gtk4("alpha(#12121d, 0.35)") + GHOSTTY)):
+    with open(os.path.join(ROOT, "session", name), "w") as f: f.write("/* prism: made by tools/make-bars */\n" + css + PROGRESS + "/* prism end */\n")

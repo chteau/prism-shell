@@ -1,0 +1,41 @@
+#!/usr/bin/python3 -I
+"""wallpaper list | set <picture>: sets the wallpaper and picks Prism's accent colours from it."""
+import colorsys, glob, json, os, re, subprocess, sys, time
+HOME = os.path.expanduser("~"); CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME", HOME + "/.cache"), "prism")
+HERE = os.path.dirname(os.path.realpath(__file__))
+KEYS = ("picture-uri", "picture-uri-dark")
+def setting(*a): return subprocess.run(["/usr/bin/gsettings", *a], capture_output=True, text=True).stdout.strip().strip("'")
+
+def accents(path):
+    out = subprocess.run(["convert", path + "[0]", "-resize", "160x160", "+dither", "-colors", "24", "-depth", "8", "-format", "%c", "histogram:info:-"], capture_output=True, text=True).stdout
+    found = []
+    for n, hexa in re.findall(r"(\d+): .*?#([0-9A-F]{6})", out):
+        h, l, s = colorsys.rgb_to_hls(*(int(hexa[i:i + 2], 16) / 255 for i in (0, 2, 4)))
+        vivid = s * (1 - abs(2 * l - 1))
+        if vivid > 0.12: found.append((vivid * int(n) ** 0.5, h))
+    if not found: return []  # a grey picture: keep the usual colours
+    hues = []
+    for _, h in sorted(found, reverse=True):
+        if all(min(abs(h - o), 1 - abs(h - o)) > 0.07 for o in hues): hues.append(h)
+    for step in (0.1, -0.1): hues.append((hues[0] + step) % 1)
+    return ["#%02x%02x%02x" % tuple(round(c * 255) for c in colorsys.hls_to_rgb(h, 0.79, 0.8)) for h in hues[:3]]
+
+def pictures():
+    seen, now = [], setting("get", "org.gnome.desktop.background", KEYS[1]).replace("file://", "")
+    paths = [now] + sorted(glob.glob(HOME + "/Pictures/*") + glob.glob(HOME + "/Pictures/*allpaper*/*") + glob.glob(HOME + "/.local/share/backgrounds/*"), key=lambda p: -os.path.getmtime(p) if os.path.exists(p) else 0) + sorted(glob.glob("/usr/share/backgrounds/**/*", recursive=True))
+    paths = [p for p in paths if p == now or p.lower().endswith((".jpg", ".jpeg", ".png", ".webp"))]
+    # Only the headers are read. Anything that is not a large landscape picture is left out.
+    sizes = subprocess.run(["identify", "-ping", "-format", "%w %h %d/%f\n", *paths], capture_output=True, text=True).stdout
+    for w, h, p in re.findall(r"(\d+) (\d+) (.+)", sizes):
+        if p == now or (int(w) >= 1600 and int(w) > int(h) * 1.2 and p not in seen): seen.append(p)
+    return list(dict.fromkeys(seen))
+
+if sys.argv[1] == "list": print(json.dumps(pictures()))
+elif sys.argv[1] == "set":
+    path = os.path.realpath(sys.argv[2]); os.makedirs(CACHE, exist_ok=True)
+    subprocess.run(["convert", path + "[0]", "-resize", "1920x1080^", "-gravity", "center", "-extent", "1920x1080", "-blur", "0x5", CACHE + "/wall.png"], check=True)
+    for k in KEYS: setting("set", "org.gnome.desktop.background", k, "file://" + path)
+    with open(CACHE + "/source", "w") as f: f.write(path + "\n")
+    with open(CACHE + "/look.json.new", "w") as f: json.dump({"sharp": path, "stamp": int(time.time()), "accents": accents(path)}, f)
+    os.replace(CACHE + "/look.json.new", CACHE + "/look.json")
+    subprocess.run([HERE + "/../session/soften", path, CACHE + "/lock"])
