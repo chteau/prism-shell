@@ -227,15 +227,16 @@ index 86c7eba..c82baf3 100644
              size.to_i32_round(),
              SizingMode::Maximized,
 diff --git a/src/layout/workspace.rs b/src/layout/workspace.rs
-index 49548a8..ef99e23 100644
+index 49548a8..c569fa8 100644
 --- a/src/layout/workspace.rs
 +++ b/src/layout/workspace.rs
-@@ -1680,6 +1680,11 @@ impl<W: LayoutElement> Workspace<W> {
+@@ -1680,6 +1680,12 @@ impl<W: LayoutElement> Workspace<W> {
      }
  
      pub fn is_floating_visible(&self) -> bool {
-+        // Prism: a focused maximized window is in front of the floating ones too.
-+        if self.floating_is_active != FloatingActive::Yes && self.scrolling.is_active_maximized() {
++        // Prism: a maximized window you clicked is in front of the floating ones too. Focus that only
++        // followed the mouse there (NoButRaised) leaves them where they are.
++        if self.floating_is_active == FloatingActive::No && self.scrolling.is_active_maximized() {
 +            return false;
 +        }
 +
@@ -331,10 +332,10 @@ index 92a4056..f16ea43 100644
 +mod prism;
 diff --git a/src/tests/prism.rs b/src/tests/prism.rs
 new file mode 100644
-index 0000000..75828b5
+index 0000000..9e9ea83
 --- /dev/null
 +++ b/src/tests/prism.rs
-@@ -0,0 +1,118 @@
+@@ -0,0 +1,122 @@
 +use super::*;
 +use crate::layout::LayoutElement as _;
 +
@@ -428,6 +429,10 @@ index 0000000..75828b5
 +    f.niri_complete_animations();
 +    assert!(!front(&mut f));
 +    f.niri_state().focus_window(&wins[1].1);
++    assert!(front(&mut f));
++    // The mouse crosses the maximized window on its way to the small one.
++    f.niri().layout.activate_window_without_raising(&big);
++    assert_eq!(f.niri().layout.focus().unwrap().window, big);
 +    assert!(front(&mut f));
 +    f.niri_state().focus_window(&big);
 +    assert!(!front(&mut f));
