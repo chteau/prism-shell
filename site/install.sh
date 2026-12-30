@@ -5,8 +5,8 @@
 # It becomes your login screen too; to keep the one you have, end the command with: | sh -s -- session
 # To remove it later: sudo /opt/prism/install.sh undo
 set -eu
-VERSION=0.1.1
-SHA256=dab8eeeda32aeb19837b1f208549755b04e856ef0471cc06a7eb07fbee878d1b
+VERSION=0.2.0
+SHA256=e4cdad07343857a6c5a0e2af5411918b945959f31bc9f880e5aa96d31a94ac6f
 URL="${PRISM_URL:-https://github.com/chteau/prism-shell/releases/download/v$VERSION/prism-$VERSION-x86_64.tar.xz}"
 
 die() { echo "Prism: $*" >&2; exit 1; }
