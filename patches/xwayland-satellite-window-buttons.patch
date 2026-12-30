@@ -11,6 +11,583 @@ index d3bf003..6c3e2ce 100644
      fn focus_window(&mut self, window: x::Window, output_name: Option<String>);
      fn send_take_focus(&mut self, window: x::Window);
      fn close_window(&mut self, window: x::Window);
+diff --git a/src/server/decoration.rs b/src/server/decoration.rs
+index db37dc2..4500c39 100644
+--- a/src/server/decoration.rs
++++ b/src/server/decoration.rs
+@@ -8,8 +8,8 @@ use smithay_client_toolkit::registry::SimpleGlobal;
+ use smithay_client_toolkit::shm::slot::SlotPool;
+ use std::borrow::Cow;
+ use std::sync::LazyLock;
+-use tiny_skia::{Color, Paint, PathBuilder, Pixmap, Stroke, Transform};
+-use tiny_skia::{ColorU8, Rect};
++use std::time::{Duration, Instant};
++use tiny_skia::{ColorU8, LineJoin, Paint, PathBuilder, Pixmap, Stroke, Transform};
+ use wayland_client::Proxy;
+ use wayland_client::protocol::wl_seat::WlSeat;
+ use wayland_client::protocol::wl_shm;
+@@ -39,9 +39,9 @@ pub struct DecorationsDataSatellite {
+     viewport: WpViewport,
+     scale: f32,
+     pixmap: Pixmap,
+-    x_data: DecorationsBox,
++    hovered: Option<Button>,
++    last_click: Option<Instant>,
+     title: Option<String>,
+-    title_rect: Rect,
+     should_draw: bool,
+     remove_buffer: bool,
+ }
+@@ -55,7 +55,7 @@ impl Drop for DecorationsDataSatellite {
+ }
+ 
+ impl DecorationsDataSatellite {
+-    pub const TITLEBAR_HEIGHT: i32 = 25;
++    pub const TITLEBAR_HEIGHT: i32 = 44; // as every other title bar of Prism
+ 
+     pub fn try_new(
+         state: &InnerServerState<impl X11Selection>,
+@@ -97,11 +97,11 @@ impl DecorationsDataSatellite {
+                 subsurface,
+                 pool: pool_entity,
+                 viewport,
+-                x_data: DecorationsBox::default(),
++                hovered: None,
++                last_click: None,
+                 pixmap: Pixmap::new(1, 1).unwrap(),
+                 scale: 1.0,
+                 title: title.map(str::to_string),
+-                title_rect: Rect::from_ltrb(0.0, 0.0, 0.0, 0.0).unwrap(),
+                 should_draw: true,
+                 remove_buffer: false,
+             }
+@@ -124,7 +124,7 @@ impl DecorationsDataSatellite {
+             self.pixmap.width() as i32,
+             self.pixmap.height() as i32,
+             self.pixmap.width() as i32 * 4,
+-            wl_shm::Format::Xrgb8888,
++            wl_shm::Format::Argb8888,
+         ) {
+             Ok(b) => b,
+             Err(err) => {
+@@ -154,130 +154,31 @@ impl DecorationsDataSatellite {
+         }
+ 
+         self.scale = parent_scale_factor;
+-        let mut drawn_width = (width as f32 * self.scale).ceil() as i32;
+-        let drawn_height = (Self::TITLEBAR_HEIGHT as f32 * self.scale).ceil() as i32;
+-
+-        let x = x_pixmap(drawn_height as u32, self.scale, self.x_data.hovered);
+-        if x.width() > drawn_width as u32 {
+-            drawn_width = x.width() as i32;
+-        }
+-
+-        let title = self.title.as_ref().and_then(|t| {
+-            let width = (drawn_width as u32).saturating_sub(x.width());
+-            if width > 0 {
+-                title_pixmap(t, width, drawn_height as u32, self.scale)
+-            } else {
+-                None
+-            }
+-        });
+-
+-        // Draw the bar and its components
+-        let mut bar = Pixmap::new(drawn_width as u32, drawn_height as u32).unwrap();
+-        bar.fill(Color::WHITE);
+-
+-        if let Some(title) = title {
+-            bar.draw_pixmap(
+-                0,
+-                0,
+-                title.as_ref(),
+-                &Default::default(),
+-                Transform::identity(),
+-                None,
+-            );
+-            self.title_rect =
+-                Rect::from_xywh(0.0, 0.0, title.width() as f32, title.height() as f32).unwrap();
+-        }
+-
+-        bar.draw_pixmap(
+-            (bar.width() - x.width()) as i32,
+-            0,
+-            x.as_ref(),
+-            &Default::default(),
+-            Transform::identity(),
+-            None,
+-        );
+-        self.x_data = DecorationsBox {
+-            rect: Rect::from_ltrb(
+-                width as f32 - Self::TITLEBAR_HEIGHT as f32,
+-                0.0,
+-                width as f32,
+-                Self::TITLEBAR_HEIGHT as f32,
+-            )
+-            .unwrap(),
+-            hovered: false,
+-        };
+-
+-        self.pixmap = bar;
++        let drawn_width = ((width as f32).max(Button::END) * self.scale).ceil() as u32;
++        let drawn_height = (Self::TITLEBAR_HEIGHT as f32 * self.scale).ceil() as u32;
++        self.pixmap = Pixmap::new(drawn_width, drawn_height).unwrap();
+         self.viewport.set_destination(width, Self::TITLEBAR_HEIGHT);
+-        self.update_buffer(world);
++        self.redraw(world);
+     }
+ 
+-    fn redraw_x_pixmap(&mut self, world: &World) {
+-        let x = x_pixmap(self.pixmap.height(), self.scale, self.x_data.hovered);
+-
+-        self.pixmap.draw_pixmap(
+-            (self.pixmap.width() - x.width()) as i32,
+-            0,
+-            x.as_ref(),
+-            &Default::default(),
+-            Transform::identity(),
+-            None,
+-        );
+-
+-        self.surface.damage_buffer(
+-            (self.pixmap.width() - x.width()) as i32,
+-            0,
+-            x.width() as i32,
+-            x.height() as i32,
+-        );
++    fn redraw(&mut self, world: &World) {
++        draw_glass(&mut self.pixmap, self.scale);
++        for button in Button::ALL {
++            button.draw(&mut self.pixmap, self.scale, self.hovered == Some(button));
++        }
++        if let Some(title) = &self.title {
++            draw_title(&mut self.pixmap, title, self.scale);
++        }
++        self.surface.damage_buffer(0, 0, i32::MAX, i32::MAX);
+         self.update_buffer(world);
+     }
+ 
+     pub fn set_title(&mut self, world: &World, title: &str) {
+         self.title = Some(title.to_string());
+-        if !self.should_draw {
+-            return;
+-        }
+-
+-        // Don't draw title if there's not enough space
+-        let title_pixmap = title_pixmap(
+-            title,
+-            self.pixmap.width() - self.x_data.rect.width() as u32,
+-            self.pixmap.height(),
+-            self.scale,
+-        );
+-
+-        let new_title_rect = title_pixmap
+-            .as_ref()
+-            .map(|p| Rect::from_xywh(0.0, 0.0, p.width() as f32, p.height() as f32).unwrap())
+-            .unwrap_or_else(|| Rect::from_ltrb(0.0, 0.0, 0.0, 0.0).unwrap());
+-
+-        let last_title_rect = std::mem::replace(&mut self.title_rect, new_title_rect);
+-
+-        // Clear last title with white
+-        let mut paint = Paint::default();
+-        paint.set_color(Color::WHITE);
+-        self.pixmap
+-            .fill_rect(last_title_rect, &paint, Transform::identity(), None);
+-
+-        if let Some(p) = title_pixmap.as_ref() {
+-            self.pixmap.draw_pixmap(
+-                0,
+-                0,
+-                p.as_ref(),
+-                &Default::default(),
+-                Transform::identity(),
+-                None,
+-            );
++        // One pixel wide: not drawn yet.
++        if self.should_draw && self.pixmap.width() > 1 {
++            self.redraw(world);
+         }
+-
+-        let damaged_width = last_title_rect
+-            .width()
+-            .max(title_pixmap.map(|p| p.width() as f32).unwrap_or(0.0));
+-
+-        self.surface
+-            .damage_buffer(0, 0, damaged_width as i32, last_title_rect.height() as i32);
+-        self.update_buffer(world);
+     }
+ 
+     pub fn handle_fullscreen(&mut self, fullscreen: bool) {
+@@ -287,53 +188,165 @@ impl DecorationsDataSatellite {
+         }
+     }
+ 
+-    fn handle_motion(&mut self, world: &World, x: f64, y: f64) {
+-        if self.x_data.check_hovered(x as f32, y as f32) {
+-            self.redraw_x_pixmap(world);
+-        }
+-    }
+-
+-    fn handle_leave(&mut self, world: &World) {
+-        if self.x_data.hovered {
+-            self.x_data.hovered = false;
+-            self.redraw_x_pixmap(world);
++    fn set_hovered(&mut self, world: &World, hovered: Option<Button>) {
++        if self.hovered != hovered {
++            self.hovered = hovered;
++            self.redraw(world);
+         }
+     }
+ 
+     /// Returns true if the toplevel should be closed
+-    fn handle_click(&self, toplevel: &XdgToplevel, seat: &WlSeat, serial: u32) -> bool {
+-        if self.x_data.hovered {
+-            true
+-        } else {
+-            toplevel._move(seat, serial);
+-            false
++    fn handle_click(
++        &mut self,
++        toplevel: &XdgToplevel,
++        maximized: bool,
++        seat: &WlSeat,
++        serial: u32,
++    ) -> bool {
++        const DOUBLE_CLICK: Duration = Duration::from_millis(400);
++        let twice = self
++            .last_click
++            .take()
++            .is_some_and(|last| last.elapsed() < DOUBLE_CLICK);
++
++        match self.hovered {
++            Some(Button::Close) => return true,
++            Some(Button::Minimize) => toplevel.set_minimized(),
++            None if !twice => {
++                self.last_click = Some(Instant::now());
++                toplevel._move(seat, serial);
++            }
++            _ if maximized => toplevel.unset_maximized(),
++            _ => toplevel.set_maximized(),
+         }
++        false
+     }
+ }
+ 
+-#[derive(Debug)]
+-struct DecorationsBox {
+-    rect: Rect,
+-    hovered: bool,
++/// The window buttons, cut crystals as in tools/make-bars, from left to right.
++#[derive(Debug, Clone, Copy, PartialEq)]
++enum Button {
++    Close,
++    Minimize,
++    Maximize,
+ }
+ 
+-impl Default for DecorationsBox {
+-    fn default() -> Self {
+-        Self {
+-            rect: Rect::from_xywh(0.0, 0.0, 0.0, 0.0).unwrap(),
+-            hovered: false,
++impl Button {
++    const ALL: [Self; 3] = [Self::Close, Self::Minimize, Self::Maximize];
++    const SIZE: f32 = 16.0;
++    const PITCH: f32 = 25.0;
++    const START: f32 = 18.0;
++    const END: f32 = Self::START + 3.0 * Self::PITCH;
++
++    fn left(self) -> f32 {
++        Self::START + self as u8 as f32 * Self::PITCH
++    }
++
++    fn at(x: f64, y: f64) -> Option<Self> {
++        let margin = (Self::PITCH - Self::SIZE) / 2.0;
++        let middle = DecorationsDataSatellite::TITLEBAR_HEIGHT as f32 / 2.0;
++        Self::ALL.into_iter().find(|b| {
++            let left = b.left() - margin;
++            (left..left + Self::PITCH).contains(&(x as f32))
++                && (y as f32 - middle).abs() <= Self::PITCH / 2.0
++        })
++    }
++
++    fn draw(self, bar: &mut Pixmap, scale: f32, hovered: bool) {
++        type Shape = &'static [(f32, f32)];
++        let (lit, shaded, edge, light, dark): (Shape, Shape, Shape, _, _) = match self {
++            Self::Close => (
++                &[(8.0, 1.0), (1.0, 8.0), (8.0, 15.0)],
++                &[(8.0, 1.0), (15.0, 8.0), (8.0, 15.0)],
++                &[(8.0, 1.0), (15.0, 8.0), (8.0, 15.0), (1.0, 8.0)],
++                [0xff, 0x9e, 0xcb],
++                [0xe8, 0x52, 0x8f],
++            ),
++            Self::Minimize => (
++                &[(1.5, 3.0), (8.0, 3.0), (8.0, 14.0)],
++                &[(14.5, 3.0), (8.0, 3.0), (8.0, 14.0)],
++                &[(1.5, 3.0), (14.5, 3.0), (8.0, 14.0)],
++                [0xdc, 0xc2, 0xff],
++                [0x9a, 0x6b, 0xe0],
++            ),
++            Self::Maximize => (
++                &[(8.0, 2.0), (8.0, 13.0), (1.5, 13.0)],
++                &[(8.0, 2.0), (8.0, 13.0), (14.5, 13.0)],
++                &[(8.0, 2.0), (14.5, 13.0), (1.5, 13.0)],
++                [0xb5, 0xf0, 0xfa],
++                [0x4a, 0xa9, 0xd8],
++            ),
++        };
++        let top = (bar.height() as f32 - Self::SIZE * scale) / 2.0;
++        let place = Transform::from_row(scale, 0.0, 0.0, scale, self.left() * scale, top);
++        let opacity = if hovered { 1.0 } else { 0.82 };
++        let path = |points: Shape| {
++            let mut path = PathBuilder::new();
++            path.move_to(points[0].0, points[0].1);
++            for (x, y) in &points[1..] {
++                path.line_to(*x, *y);
++            }
++            path.close();
++            path.finish().unwrap()
++        };
++        let paint = |[r, g, b]: [u8; 3], alpha: f32| {
++            let mut paint = Paint::default();
++            paint.set_color_rgba8(r, g, b, (alpha * opacity * 255.0) as u8);
++            paint
++        };
++        for (points, colour) in [(lit, light), (shaded, dark)] {
++            let paint = paint(colour, 1.0);
++            bar.fill_path(&path(points), &paint, Default::default(), place, None);
+         }
++        let stroke = Stroke {
++            width: 0.8,
++            line_join: LineJoin::Round,
++            ..Default::default()
++        };
++        bar.stroke_path(&path(edge), &paint([0xff; 3], 0.55), &stroke, place, None);
+     }
+ }
+ 
+-impl DecorationsBox {
+-    /// Returns true if hover state changed.
+-    fn check_hovered(&mut self, x: f32, y: f32) -> bool {
+-        let old_hovered = self.hovered;
+-        self.hovered = (self.rect.left()..=self.rect.right()).contains(&x)
+-            && (self.rect.top()..=self.rect.bottom()).contains(&y);
+-
+-        old_hovered != self.hovered
++/// The bar of tools/make-bars: dark glass, solid where the window starts, with an opal's faint patches.
++fn draw_glass(bar: &mut Pixmap, scale: f32) {
++    // Middle (x, y) and width as parts of the bar, colour, strength.
++    const OPAL: [(f32, f32, f32, [f32; 3], f32); 6] = [
++        (0.06, 0.0, 0.26, [137.0, 220.0, 235.0], 0.075),
++        (0.25, 1.0, 0.24, [245.0, 194.0, 231.0], 0.075),
++        (0.42, 0.0, 0.23, [166.0, 240.0, 208.0], 0.06),
++        (0.58, 1.0, 0.24, [203.0, 166.0, 247.0], 0.075),
++        (0.75, 0.0, 0.22, [255.0, 201.0, 163.0], 0.06),
++        (0.93, 0.9, 0.25, [137.0, 180.0, 250.0], 0.075),
++    ];
++    const TOP: [f32; 4] = [18.0, 18.0, 29.0, 0.42];
++    const MIDDLE: [f32; 4] = [22.0, 22.0, 36.0, 0.62];
++    const BOTTOM: [f32; 4] = [30.0, 30.0, 46.0, 1.0];
++    let mix = |a: [f32; 4], b: [f32; 4], t: f32| std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t);
++
++    let (width, height) = (bar.width() as usize, bar.height() as f32);
++    for (i, pixel) in bar.pixels_mut().iter_mut().enumerate() {
++        let (x, y) = ((i % width) as f32 + 0.5, (i / width) as f32 + 0.5);
++        let down = y / scale;
++        let [mut r, mut g, mut b, mut a]: [f32; 4] = if down < 32.0 {
++            mix(TOP, MIDDLE, down / 32.0)
++        } else {
++            mix(MIDDLE, BOTTOM, ((down - 32.0) / 12.0).min(1.0))
++        };
++        for (cx, cy, w, colour, strength) in OPAL {
++            let far = ((x / width as f32 - cx) / w).hypot((y / height - cy) / 1.3);
++            let over = strength
++                * if far < 0.45 {
++                    1.0 - far / 0.45 * 0.55
++                } else {
++                    (0.45 * (1.0 - far) / 0.55).max(0.0)
++                };
++            let sum = over + a * (1.0 - over);
++            for (c, new) in [&mut r, &mut g, &mut b].into_iter().zip(colour) {
++                *c = (new * over + *c * a * (1.0 - over)) / sum;
++            }
++            a = sum;
++        }
++        *pixel = ColorU8::from_rgba(r as u8, g as u8, b as u8, (a * 255.0) as u8).premultiply();
+     }
+ }
+ 
+@@ -347,65 +360,47 @@ fn draw_pixmap_to_buffer(pixmap: &Pixmap, buffer: &mut [u8]) {
+     }
+ }
+ 
+-fn x_pixmap(bar_height: u32, scale: f32, hovered: bool) -> Pixmap {
+-    let mut x = Pixmap::new(bar_height, bar_height).unwrap();
+-    if hovered {
+-        x.fill(Color::from_rgba(1.0, 0.0, 0.0, 0.8).unwrap());
+-    } else {
+-        x.fill(Color::WHITE);
+-    }
+-    let size = x.width() as f32;
+-    let margin = 8.4 * scale;
+-
+-    let mut line = PathBuilder::new();
+-    line.move_to(margin, margin);
+-    line.line_to(size - margin, size - margin);
+-    line.move_to(size - margin, margin);
+-    line.line_to(margin, size - margin);
+-    let line = line.finish().unwrap();
+-    x.stroke_path(
+-        &line,
+-        &Default::default(),
+-        &Stroke {
+-            width: scale + 0.5,
+-            ..Default::default()
+-        },
+-        Default::default(),
+-        None,
+-    );
+-
+-    x
+-}
+-
+-fn title_pixmap(title: &str, max_width: u32, height: u32, scale: f32) -> Option<Pixmap> {
+-    if title.is_empty() {
+-        return None;
+-    }
+-
+-    let (glyphs, font) = layout_title_glyphs(title, max_width, height, scale);
+-
+-    let width = glyphs
+-        .last()
+-        .map(|g| g.position.x + font.h_advance(g.id))?
+-        .ceil() as u32;
+-
+-    let mut pixmap = Pixmap::new(width, height).unwrap();
+-    let data = pixmap.pixels_mut();
++/// In the middle of the bar, or right after the buttons when it is too long for that.
++fn draw_title(bar: &mut Pixmap, title: &str, scale: f32) {
++    const MARGIN: f32 = 12.0;
++    let start = (Button::END + MARGIN) * scale;
++    let room = bar.width() as f32 - start - MARGIN * scale;
++    let (glyphs, font) = layout_title_glyphs(title, room, bar.height(), scale);
++    let Some(last) = glyphs.last() else {
++        return;
++    };
++    let text_width = last.position.x + font.h_advance(last.id);
++    let left = ((bar.width() as f32 - text_width) / 2.0).max(start).round();
+ 
+-    for glyph in glyphs {
++    let (width, height) = (bar.width(), bar.height());
++    let data = bar.pixels_mut();
++    for mut glyph in glyphs {
++        glyph.position.x += left;
+         if let Some(og) = font.outline_glyph(glyph) {
+             let bounds = og.px_bounds();
+             og.draw(|x, y, coverage| {
+-                let pixel_idx =
+-                    ((bounds.min.x as u32 + x) + (bounds.min.y as u32 + y) * width) as usize;
+-
+-                data[pixel_idx] =
+-                    ColorU8::from_rgba(0, 0, 0, (coverage * 255.0) as u8).premultiply();
++                let (x, y) = (
++                    bounds.min.x as i32 + x as i32,
++                    bounds.min.y as i32 + y as i32,
++                );
++                if x < 0 || y < 0 || x >= width as i32 || y >= height as i32 {
++                    return;
++                }
++                let pixel = &mut data[(y as u32 * width + x as u32) as usize];
++                let over = |new: u8, old: u8| {
++                    (new as f32 * coverage + old as f32 * (1.0 - coverage)).round() as u8
++                };
++                let alpha = over(255, pixel.alpha());
++                *pixel = tiny_skia::PremultipliedColorU8::from_rgba(
++                    over(0xe4, pixel.red()).min(alpha),
++                    over(0xe6, pixel.green()).min(alpha),
++                    over(0xf4, pixel.blue()).min(alpha),
++                    alpha,
++                )
++                .unwrap();
+             });
+         }
+     }
+-
+-    Some(pixmap)
+ }
+ 
+ static FONT_DATA: LazyLock<Cow<'static, [u8]>> = LazyLock::new(|| {
+@@ -420,7 +415,7 @@ static FONT_DATA: LazyLock<Cow<'static, [u8]>> = LazyLock::new(|| {
+     }
+     #[cfg(not(feature = "fontconfig"))]
+     {
+-        Cow::Borrowed(include_bytes!("../../OpenSans-Regular.ttf"))
++        Cow::Borrowed(include_bytes!("../../../../shell/fonts/Inter-SemiBold.otf"))
+     }
+ });
+ 
+@@ -429,12 +424,12 @@ static FONT: LazyLock<FontRef<'_>> =
+ 
+ fn layout_title_glyphs(
+     text: &str,
+-    max_width: u32,
++    max_width: f32,
+     height: u32,
+     scale: f32,
+ ) -> (Vec<Glyph>, PxScaleFont<&FontRef<'_>>) {
+-    const TEXT_SIZE: f32 = 10.0;
+-    const TEXT_MARGIN: f32 = 11.0;
++    const TEXT_SIZE: f32 = 8.6;
++    const SPACING: f32 = 0.4;
+ 
+     let mut ret = Vec::<Glyph>::new();
+ 
+@@ -443,15 +438,14 @@ fn layout_title_glyphs(
+     for c in text.chars() {
+         let mut glyph = font.scaled_glyph(c);
+         // This centers the glyphs vertically
+-        glyph.position.y = (height as f32 / 2.0) - font.descent();
++        glyph.position.y = (height as f32 + font.ascent() + font.descent()) / 2.0;
+         if let Some(previous) = ret.last() {
+             glyph.position.x = previous.position.x
+                 + font.h_advance(previous.id)
+-                + font.kern(glyph.id, previous.id);
+-        } else {
+-            glyph.position.x = TEXT_MARGIN * scale;
++                + font.kern(previous.id, glyph.id)
++                + SPACING * scale;
+         }
+-        if (glyph.position.x + font.h_advance(glyph.id)).ceil() as u32 > max_width {
++        if glyph.position.x + font.h_advance(glyph.id) > max_width {
+             break;
+         }
+ 
+@@ -477,7 +471,7 @@ fn get_decoration(
+ 
+ pub fn handle_pointer_leave(state: &InnerServerState<impl X11Selection>, parent: Entity) {
+     if let Some(mut decoration) = get_decoration(&state.world, parent) {
+-        decoration.handle_leave(&state.world);
++        decoration.set_hovered(&state.world, None);
+     }
+ }
+ 
+@@ -488,7 +482,7 @@ pub fn handle_pointer_motion(
+     surface_y: f64,
+ ) {
+     if let Some(mut decoration) = get_decoration(&state.world, parent) {
+-        decoration.handle_motion(&state.world, surface_x, surface_y);
++        decoration.set_hovered(&state.world, Button::at(surface_x, surface_y));
+     }
+ }
+ 
+@@ -510,7 +504,7 @@ pub fn handle_pointer_click(
+         .satellite
+         .as_mut()
+         .unwrap()
+-        .handle_click(&toplevel.toplevel, seat, serial)
++        .handle_click(&toplevel.toplevel, toplevel.maximized, seat, serial)
+     {
+         let window = *state.world.get::<&x::Window>(parent).unwrap();
+         drop(role);
 diff --git a/src/server/event.rs b/src/server/event.rs
 index acf51d9..21e98f0 100644
 --- a/src/server/event.rs
@@ -135,7 +712,7 @@ index a436331..762075b 100644
                  wl: wl_decoration,
                  satellite: sat_decoration,
 diff --git a/src/server/tests.rs b/src/server/tests.rs
-index fa70c7d..c20f613 100644
+index fa70c7d..5113dea 100644
 --- a/src/server/tests.rs
 +++ b/src/server/tests.rs
 @@ -210,7 +210,7 @@ impl super::XConnection for FakeXConnection {
@@ -147,6 +724,89 @@ index fa70c7d..c20f613 100644
          self.window_mut(window).fullscreen = fullscreen;
      }
  
+@@ -2678,8 +2678,8 @@ fn toplevel_size_limits_scaled() {
+ 
+     let data = f.testwl.get_surface_data(id).unwrap();
+     let toplevel = data.toplevel();
+-    assert_eq!(toplevel.min_size, Some(testwl::Vec2 { x: 20, y: 45 }));
+-    assert_eq!(toplevel.max_size, Some(testwl::Vec2 { x: 100, y: 125 }));
++    assert_eq!(toplevel.min_size, Some(testwl::Vec2 { x: 20, y: 64 }));
++    assert_eq!(toplevel.max_size, Some(testwl::Vec2 { x: 100, y: 144 }));
+ 
+     // Try unsetting size hints one after another
+     f.satellite.set_size_hints(
+@@ -2695,7 +2695,7 @@ fn toplevel_size_limits_scaled() {
+     f.run();
+     let data = f.testwl.get_surface_data(id).unwrap();
+     let toplevel = data.toplevel();
+-    assert_eq!(toplevel.min_size, Some(testwl::Vec2 { x: 20, y: 45 }));
++    assert_eq!(toplevel.min_size, Some(testwl::Vec2 { x: 20, y: 64 }));
+     assert_eq!(toplevel.max_size, None);
+ 
+     f.satellite.set_size_hints(
+@@ -3109,7 +3109,7 @@ fn client_side_decorations() {
+     f.testwl.configure_toplevel(id, 100, 100, vec![]);
+     f.run();
+ 
+-    check_window_and_viewport_size(&f, window, id, 100, 75);
++    check_window_and_viewport_size(&f, window, id, 100, 56);
+ 
+     let subsurface_id = f.testwl.last_created_surface_id().unwrap();
+     assert_ne!(subsurface_id, id);
+@@ -3118,7 +3118,7 @@ fn client_side_decorations() {
+     let Some(SurfaceRole::Subsurface(subsurface)) = &data.role else {
+         panic!("surface was not a subsurface: {:?}", data.role);
+     };
+-    assert_eq!(subsurface.position, testwl::Vec2 { x: 0, y: -25 });
++    assert_eq!(subsurface.position, testwl::Vec2 { x: 0, y: -44 });
+     assert_eq!(subsurface.parent, id);
+     let subsurface = subsurface.subsurface.clone();
+ 
+@@ -3232,7 +3232,7 @@ fn client_side_decorations_no_global() {
+                 toplevel = Some(*id);
+             }
+             SurfaceRole::Subsurface(sub) => {
+-                assert_eq!(sub.position, testwl::Vec2 { x: 0, y: -25 });
++                assert_eq!(sub.position, testwl::Vec2 { x: 0, y: -44 });
+                 subsurface_parent = Some(sub.parent);
+             }
+             other => panic!("got surface with unexpected role: {other:?}"),
+@@ -3252,7 +3252,7 @@ fn resize_decorations_on_reconfigure() {
+     f.testwl.configure_toplevel(id, 100, 100, vec![]);
+     f.run();
+ 
+-    check_window_and_viewport_size(&f, window, id, 100, 75);
++    check_window_and_viewport_size(&f, window, id, 100, 56);
+ 
+     let subsurface_id = f.testwl.last_created_surface_id().unwrap();
+     assert_ne!(subsurface_id, id);
+@@ -3260,7 +3260,7 @@ fn resize_decorations_on_reconfigure() {
+     let buf_dims = f
+         .testwl
+         .get_buffer_dimensions(data.buffer.as_ref().expect("Missing buffer for subsurface"));
+-    assert_eq!(buf_dims, testwl::Vec2 { x: 100, y: 25 });
++    assert_eq!(buf_dims, testwl::Vec2 { x: 100, y: 44 });
+     assert!(
+         matches!(data.role, Some(SurfaceRole::Subsurface(_))),
+         "surface was not a subsurface: {:?}",
+@@ -3271,7 +3271,7 @@ fn resize_decorations_on_reconfigure() {
+     // is used as a fallback in this case, do not reapply the height reduction from the titlebar.
+     f.testwl.configure_toplevel(id, 0, 0, vec![]);
+     f.run();
+-    check_window_and_viewport_size(&f, window, id, 100, 75);
++    check_window_and_viewport_size(&f, window, id, 100, 56);
+ 
+     let dims = WindowDims {
+         x: 0,
+@@ -3287,7 +3287,7 @@ fn resize_decorations_on_reconfigure() {
+     let buf_dims = f
+         .testwl
+         .get_buffer_dimensions(data.buffer.as_ref().expect("Missing buffer for subsurface"));
+-    assert_eq!(buf_dims, testwl::Vec2 { x: 200, y: 25 });
++    assert_eq!(buf_dims, testwl::Vec2 { x: 200, y: 44 });
+ }
+ 
+ #[test]
 diff --git a/src/xstate/mod.rs b/src/xstate/mod.rs
 index 6f08eb9..dc35ece 100644
 --- a/src/xstate/mod.rs

@@ -1,0 +1,38 @@
+#!/usr/bin/python3 -I
+"""peek <file>: the start of a text file as coloured HTML, or the pages of a PDF as pictures, or what a file is. JSON."""
+import html, json, os, re, subprocess, sys
+path = sys.argv[1]; ext = os.path.splitext(path)[1].lower()[1:]
+WORDS = set("""if else elif for while do return function fn func def class struct enum impl trait pub use import from export default const let var local end then in of is not and or null nil none true false
+ None True False self this new match case switch break continue try catch except finally raise throw async await yield static void int float double bool string str char type interface extends implements package mod
+ readonly property signal required component with as lambda global echo fi done esac select where""".split())
+HASH = {"py", "sh", "zsh", "bash", "toml", "yaml", "yml", "conf", "cfg", "ini", "rb", "make", "mk", "pl", "ps1", "env", ""}
+def colour(line):
+    dash = ext in ("lua", "luau", "sql", "hs"); note = r"--.*" if dash else r"#.*" if ext in HASH else r"//.*|/\*.*?(?:\*/|$)"
+    out, at = [], 0
+    for m in re.finditer(rf"""(?P<note>{note})|(?P<text>"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`[^`]*`)|(?P<num>\b\d[\w.]*)|(?P<word>[A-Za-z_]\w*)(?P<call>\s*\()?""", line):
+        out.append(html.escape(line[at:m.start()])); at = m.end(); s = html.escape(m[0])
+        c = "#7f849c" if m["note"] else "#a6e3a1" if m["text"] else "#fab387" if m["num"] else "#cba6f7" if m["word"] in WORDS else "#89b4fa" if m["call"] else None
+        out.append(f'<font color="{c}">{s}</font>' if c else s)
+    return "".join(out) + html.escape(line[at:])
+def size(n):
+    for u in ("B", "KB", "MB", "GB"):
+        if n < 1000 or u == "GB": return f"{n:.0f} {u}" if u == "B" or n >= 100 else f"{n:.1f} {u}"
+        n /= 1000
+if os.path.isdir(path):
+    names = [n for n in os.listdir(path) if not n.startswith(".")]
+    print(json.dumps({"kind": "info", "text": f"{len(names)} item{'' if len(names) == 1 else 's'}"})); sys.exit()
+note = size(os.path.getsize(path))
+if ext == "pdf":
+    d = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "prism-peek"); os.makedirs(d, mode=0o700, exist_ok=True)
+    for f in os.listdir(d): os.remove(os.path.join(d, f))
+    subprocess.run(["pdftoppm", "-l", "12", "-r", "110", "-jpeg", path, f"{d}/{os.getpid()}"], stderr=subprocess.DEVNULL, timeout=20)
+    print(json.dumps({"kind": "pages", "pages": [os.path.join(d, f) for f in sorted(os.listdir(d))], "note": note})); sys.exit()
+with open(path, "rb") as f: head = f.read(200000)
+try: text = head.decode() if len(head) < 200000 else head.decode(errors="ignore")
+except UnicodeDecodeError: text = None
+if text is None or "\0" in text:
+    what = subprocess.run(["file", "-Lb", path], capture_output=True, text=True).stdout.strip()
+    print(json.dumps({"kind": "info", "text": what[:160], "note": note})); sys.exit()
+lines = [l[:400].expandtabs(4) for l in text.splitlines()[:600]]
+plain = ext in ("txt", "md", "log", "rst", "csv")
+print(json.dumps({"kind": "text", "note": note, "text": "<pre>" + "\n".join(html.escape(l) if plain else colour(l) for l in lines) + "</pre>"}))

@@ -33,6 +33,154 @@ index 38440c9..28145c0 100644
      fn maximize_request(&mut self, toplevel: ToplevelSurface) {
          if let Some((mapped, _)) = self
              .niri
+diff --git a/src/input/move_grab.rs b/src/input/move_grab.rs
+index 8834b10..e970f5d 100644
+--- a/src/input/move_grab.rs
++++ b/src/input/move_grab.rs
+@@ -1,3 +1,4 @@
++use std::collections::VecDeque;
+ use std::time::Duration;
+ 
+ use smithay::backend::input::ButtonState;
+@@ -18,7 +19,8 @@ use smithay::utils::{IsAlive, Logical, Point, Serial, SERIAL_COUNTER};
+ 
+ use crate::input::PointerOrTouchStartData;
+ use crate::niri::State;
+-use crate::utils::get_monotonic_time;
++use crate::utils::transaction::Transaction;
++use crate::utils::{get_monotonic_time, output_size};
+ 
+ pub struct MoveGrab {
+     start_data: PointerOrTouchStartData<State>,
+@@ -29,6 +31,8 @@ pub struct MoveGrab {
+     gesture: GestureState,
+     enable_view_offset: bool,
+     move_icon: CursorIcon,
++    /// Prism: where the pointer was during the last moments, to notice a throw.
++    trail: VecDeque<(Duration, Point<f64, Logical>)>,
+ 
+     // Accumulated and applied in frame().
+     new_location: Point<f64, Logical>,
+@@ -64,6 +68,7 @@ impl MoveGrab {
+             enable_view_offset,
+             // Moving windows by their titlebars uses the default cursor by default.
+             move_icon: move_icon.unwrap_or(CursorIcon::Default),
++            trail: VecDeque::new(),
+             new_location: location,
+             event_timestamp: None,
+             relative_delta: None,
+@@ -99,7 +104,10 @@ impl MoveGrab {
+ 
+                 layout.activate_window(&self.window);
+             }
+-            GestureState::Move => layout.interactive_move_end(&self.window),
++            GestureState::Move => {
++                layout.interactive_move_end(&self.window);
++                self.throw(data);
++            }
+             GestureState::ViewOffset => {
+                 layout.view_offset_gesture_end(Some(false));
+             }
+@@ -115,6 +123,49 @@ impl MoveGrab {
+         data.niri.queue_redraw_all();
+     }
+ 
++    /// Prism: a window let go at speed towards the edge comes out of the next screen.
++    fn throw(&self, data: &mut State) {
++        let now = get_monotonic_time();
++        let recent = |t: &Duration| now.saturating_sub(*t) < Duration::from_millis(90);
++        let Some((since, from)) = self.trail.iter().find(|(t, _)| recent(t)) else {
++            return;
++        };
++        let speed = (self.last_location - *from)
++            .downscale(now.saturating_sub(*since).as_secs_f64().max(0.016));
++        if speed.x.abs() < 1500. || speed.x.abs() < speed.y.abs() * 1.7 || !self.window.alive() {
++            return;
++        }
++        let Some((output, pos)) = data.niri.output_under(self.last_location) else {
++            return;
++        };
++        let output = output.clone();
++        let width = output_size(&output).w;
++        let landing = pos.x + speed.x * 0.3;
++        let target = if landing > width {
++            data.niri.output_right_of(&output)
++        } else if landing < 0. {
++            data.niri.output_left_of(&output)
++        } else {
++            None
++        };
++        let Some(target) = target else {
++            return;
++        };
++
++        // It leaves like a closing window and arrives like an opening one.
++        data.store_unmap_snapshot(&self.window, Some(&output));
++        let blocker = Transaction::new().blocker();
++        data.backend.with_primary_renderer(|renderer| {
++            data.niri
++                .layout
++                .start_close_animation_for_window(renderer, &self.window, blocker);
++        });
++        let from = -speed.x.signum() * output_size(&target).w * 0.35;
++        data.niri
++            .layout
++            .throw_to_output(&self.window, &target, from);
++    }
++
+     fn begin_move(&mut self, data: &mut State) -> bool {
+         if !data.niri.layout.interactive_move_begin(
+             self.window.clone(),
+@@ -177,6 +228,10 @@ impl MoveGrab {
+         let mut delta = self.new_location - self.last_location;
+         let mut relative_delta = self.relative_delta.take().unwrap_or(delta);
+         self.last_location = self.new_location;
++        self.trail.push_back((get_monotonic_time(), self.new_location));
++        if self.trail.len() > 256 {
++            self.trail.pop_front();
++        }
+ 
+         // Try to recognize the gesture.
+         if self.gesture == GestureState::Recognizing {
+diff --git a/src/layer/mapped.rs b/src/layer/mapped.rs
+index fbaa6fc..cff50a9 100644
+--- a/src/layer/mapped.rs
++++ b/src/layer/mapped.rs
+@@ -184,6 +184,11 @@ impl MappedLayer {
+         Point::from((0., y))
+     }
+ 
++    /// Prism's night shift: on the screen, never in captures.
++    pub fn is_night_shift(&self) -> bool {
++        self.surface.namespace() == "prism-nightshift"
++    }
++
+     pub fn render_normal<R: NiriRenderer>(
+         &self,
+         mut ctx: RenderCtx<R>,
+diff --git a/src/layout/mod.rs b/src/layout/mod.rs
+index 5c4dd63..84c3aef 100644
+--- a/src/layout/mod.rs
++++ b/src/layout/mod.rs
+@@ -4636,6 +4636,18 @@ impl<W: LayoutElement> Layout<W> {
+         self.toggle_overview();
+     }
+ 
++    /// Prism: the window arrives on another output from the side it was thrown from.
++    pub fn throw_to_output(&mut self, window: &W::Id, output: &Output, from: f64) {
++        self.move_to_output(Some(window), output, None, ActivateWindow::Yes);
++        for ws in self.workspaces_mut() {
++            if let Some(tile) = ws.tiles_mut().find(|tile| tile.window().id() == window) {
++                tile.animate_move_from(Point::from((from, 0.)));
++                break;
++            }
++        }
++        self.start_open_animation_for_window(window);
++    }
++
+     pub fn start_open_animation_for_window(&mut self, window: &W::Id) {
+         if let Some(InteractiveMoveState::Moving(move_)) = &self.interactive_move {
+             if move_.tile.window().id() == window {
 diff --git a/src/layout/scrolling.rs b/src/layout/scrolling.rs
 index 007bcaf..c1e9351 100644
 --- a/src/layout/scrolling.rs
@@ -244,7 +392,7 @@ index 49548a8..d66cb92 100644
          matches!(
              self.floating_is_active,
 diff --git a/src/niri.rs b/src/niri.rs
-index ec40e01..5784f39 100644
+index ec40e01..0c2f3ed 100644
 --- a/src/niri.rs
 +++ b/src/niri.rs
 @@ -138,10 +138,12 @@ use crate::input::{
@@ -321,6 +469,44 @@ index ec40e01..5784f39 100644
          );
          let xdg_decoration_state =
              XdgDecorationState::new_with_filter::<State, _>(&display_handle, |client| {
+@@ -4208,8 +4253,26 @@ impl Niri {
+             push
+         };
+ 
++        // Prism's night shift covers everything, pointer included, but only on the real screen:
++        // captures show the desktop behind it.
++        let night = ctx.target == RenderTarget::Output && !self.is_locked() && {
++            let layer_map = layer_map_for_output(output);
++            let mut night = false;
++            for (mapped, geo) in self.layers_in_render_order(&layer_map, Layer::Overlay, false) {
++                if mapped.is_night_shift() {
++                    let loc = geo.loc.to_f64();
++                    let xray_pos = XrayPos::default().offset(loc);
++                    mapped.render_normal(ctx.r(), None, loc, xray_pos, &mut |elem| {
++                        push(elem.into())
++                    });
++                    night = true;
++                }
++            }
++            night
++        };
++
+         // The pointer goes on the top.
+-        if include_pointer && self.pointer_visibility.is_visible() {
++        if !night && include_pointer && self.pointer_visibility.is_visible() {
+             self.render_pointer(ctx.renderer, output, &mut |elem| push(elem.into()));
+         }
+ 
+@@ -4551,6 +4614,9 @@ impl Niri {
+         push: &mut dyn FnMut(LayerSurfaceRenderElement<R>),
+     ) {
+         for (mapped, geo) in self.layers_in_render_order(layer_map, layer, for_backdrop) {
++            if mapped.is_night_shift() {
++                continue; // drawn by render_inner()
++            }
+             let loc = geo.loc.to_f64();
+             let xray_pos = xray_pos.offset(loc);
+             mapped.render_normal(ctx.r(), ns, loc, xray_pos, push);
 diff --git a/src/tests/mod.rs b/src/tests/mod.rs
 index 92a4056..f16ea43 100644
 --- a/src/tests/mod.rs
@@ -332,10 +518,10 @@ index 92a4056..f16ea43 100644
 +mod prism;
 diff --git a/src/tests/prism.rs b/src/tests/prism.rs
 new file mode 100644
-index 0000000..dad072b
+index 0000000..1fd3317
 --- /dev/null
 +++ b/src/tests/prism.rs
-@@ -0,0 +1,133 @@
+@@ -0,0 +1,199 @@
 +use super::*;
 +use crate::layout::LayoutElement as _;
 +
@@ -468,6 +654,72 @@ index 0000000..dad072b
 +    f.double_roundtrip(id);
 +    let got = f.client(id).window(&surface).format_recent_configures();
 +    assert!(got.contains("size: 1900 × 1028"), "{got}");
++}
++
++#[test]
++fn thrown_window_goes_to_the_next_screen() {
++    use smithay::backend::input::ButtonState;
++    use smithay::input::pointer::{ButtonEvent, Focus, GrabStartData, MotionEvent};
++    use smithay::utils::{Point, SERIAL_COUNTER};
++
++    use crate::input::move_grab::MoveGrab;
++    use crate::input::PointerOrTouchStartData;
++    use crate::niri::State;
++
++    // Pixels per step of about 8 ms, and the screen where the window should end up.
++    for (step, tail, expected) in [(60., 0, 2), (4., 0, 1), (60., 200, 1), (-60., 0, 1)] {
++        for floating in [false, true] {
++            let mut f = Fixture::new();
++            f.add_output(1, (1920, 1080));
++            f.add_output(2, (1280, 720));
++            let id = f.add_client();
++            let window = f.client(id).create_window();
++            let surface = window.surface.clone();
++            window.commit();
++            f.roundtrip(id);
++            let window = f.client(id).window(&surface);
++            window.attach_new_buffer();
++            window.set_size(600, 400);
++            window.ack_last_and_commit();
++            f.double_roundtrip(id);
++            if floating {
++                f.niri().layout.toggle_window_floating(None);
++            }
++            let win = f.niri().layout.windows().next().unwrap().1.window.clone();
++
++            let state = f.niri_state();
++            let pointer = state.niri.seat.get_pointer().unwrap();
++            let mut at = Point::from((1200., 300.));
++            let mut time = 0;
++            let mut go = |state: &mut State, at| {
++                time += 8;
++                let serial = SERIAL_COUNTER.next_serial();
++                pointer.motion(state, None, &MotionEvent { location: at, serial, time });
++                pointer.frame(state);
++            };
++            go(state, at);
++            let press = |state: &mut State, button_state| {
++                let serial = SERIAL_COUNTER.next_serial();
++                pointer.button(state, &ButtonEvent { serial, time: 0, button: 0x110, state: button_state });
++                pointer.frame(state);
++            };
++            press(state, ButtonState::Pressed);
++            let start = GrabStartData { focus: None, button: 0x110, location: at };
++            let grab = MoveGrab::new(state, PointerOrTouchStartData::Pointer(start), win.clone(), false, None).unwrap();
++            pointer.set_grab(state, grab, SERIAL_COUNTER.next_serial(), Focus::Clear);
++            for _ in 0..9 {
++                at.x += step;
++                std::thread::sleep(std::time::Duration::from_millis(8));
++                go(state, at);
++            }
++            std::thread::sleep(std::time::Duration::from_millis(tail));
++            press(state, ButtonState::Released);
++
++            let on = f.niri().layout.workspaces().find_map(|(m, _, ws)| ws.windows().any(|w| w.window == win).then(|| m.unwrap().output_name().clone())).unwrap();
++            assert_eq!(on, format!("headless-{expected}"), "step {step} tail {tail} floating {floating}");
++            f.niri_complete_animations();
++        }
++    }
 +}
 diff --git a/src/window/mapped.rs b/src/window/mapped.rs
 index 3db1f66..02f8316 100644

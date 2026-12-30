@@ -1,0 +1,93 @@
+#!/usr/bin/python3 -I
+"""history watch: notes every half minute which windows are open and which one you use. Kept a week, on this computer, readable by you only.
+history day <YYYY-MM-DD>: that day as JSON. history restore <YYYY-MM-DD> <n>: opens what was open then and is not now.
+history look: what is open now. history bring <windows>: opens those that are missing."""
+import datetime as dt, glob, json, os, re, subprocess, sys, time
+DIR = os.path.join(os.environ.get("XDG_STATE_HOME", os.path.expanduser("~/.local/state")), "prism/days")
+HERE = os.path.dirname(os.path.realpath(__file__)); PRISM = os.path.join(os.path.dirname(HERE), "prism")
+BEAT = 300  # a line at least this often, so that gaps mean the computer was off
+BROWSER = re.compile(r"zen|firefox|chrom|brave|vivaldi|opera|librewolf|epiphany|falkon|mullvad|tor.?browser|edge", re.I)
+def ask(what):
+    try: return json.loads(subprocess.run(["niri", "msg", "--json", what], capture_output=True, text=True, timeout=5).stdout)
+    except (OSError, ValueError, subprocess.TimeoutExpired): return None
+
+def children():
+    out = {}
+    for p in glob.glob("/proc/[0-9]*/stat"):
+        try:
+            with open(p) as f: s = f.read()
+        except OSError: continue
+        out.setdefault(int(s[s.rindex(")") + 2:].split()[1]), []).append(int(s.split(" ", 1)[0]))
+    return out
+def folder(pid, kids):
+    """Where the shell in a terminal is, or what a Prism Files window started with."""
+    todo, best = [pid], ""
+    while todo:
+        p = todo.pop()
+        try:
+            with open(f"/proc/{p}/comm") as f:
+                if f.read().strip() in ("bash", "zsh", "fish", "claude", "node"): best = os.readlink(f"/proc/{p}/cwd")
+        except OSError: pass
+        todo += kids.get(p, [])
+    return best
+def look():
+    windows = ask("windows")
+    if windows is None: return None
+    kids, out, front = None, [], -1
+    for w in sorted(windows, key=lambda w: w["id"]):
+        app = w["app_id"] or ""
+        if not app: continue
+        # Page titles are nobody's business, private windows least of all.
+        one = {"app": app, "title": "" if BROWSER.search(app) else re.sub(r"^[^\w/~]+", "", w["title"] or "")[:120]}
+        if app == "dev.prism.terminal":
+            kids = kids or children(); one["dir"] = folder(w["pid"], kids)
+        if w["is_focused"]: front = len(out)
+        out.append(one)
+    return {"front": front, "windows": out}
+
+def watch():
+    os.nice(10); os.makedirs(DIR, mode=0o700, exist_ok=True); last, wrote = None, 0
+    while True:
+        now = look()
+        if now is not None and (now != last or time.time() - wrote >= BEAT):
+            day = dt.date.today()
+            with open(os.open(f"{DIR}/{day}.jsonl", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a") as f: f.write(json.dumps({"at": int(time.time()), **now}) + "\n")
+            last, wrote = now, time.time()
+            for p in glob.glob(DIR + "/*.jsonl"):
+                if os.path.basename(p)[:10] < str(day - dt.timedelta(7)): os.remove(p)
+        time.sleep(30)
+
+def read(day):
+    out = []
+    try:
+        with open(f"{DIR}/{dt.date.fromisoformat(day)}.jsonl") as f:
+            for line in f:
+                try: out.append(json.loads(line))
+                except ValueError: pass
+    except OSError: pass
+    return out
+def restore(then):
+    now = look() or {"windows": []}
+    left = [(w["app"], w.get("dir", "")) for w in now["windows"]]
+    for w in then:
+        key = (w["app"], w.get("dir", ""))
+        if key in left: left.remove(key); continue
+        if w["app"] == "dev.prism.terminal":
+            if os.path.isdir(w.get("dir", "")): cmd = [PRISM, "terminal", w["dir"]]
+            else: continue
+        elif w["app"].startswith("dev.prism"): continue
+        else:
+            # One window per app: they bring back their own.
+            if any(a == w["app"] for a, _ in left) or key in done: continue
+            cmd = ["open:" + w["app"]]; done.add(key)
+        print(json.dumps(cmd), flush=True)
+done = set()
+a = sys.argv[1:]
+if a[:1] == ["watch"]:
+    try: watch()
+    except KeyboardInterrupt: pass
+elif len(a) == 2 and a[0] == "day": print(json.dumps(read(a[1])))
+elif len(a) == 3 and a[0] == "restore": restore(read(a[1])[int(a[2])]["windows"])
+elif a == ["look"]: print(json.dumps(look() or {}))
+elif len(a) == 2 and a[0] == "bring": restore(json.loads(a[1]))
+else: sys.exit(__doc__)

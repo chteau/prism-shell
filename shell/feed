@@ -64,12 +64,39 @@ def claude_minutes():
         last = m
     return [out[d] for d in days()]
 
+acts = {}
+def doing(sid):
+    """The last thing a conversation said or did, from the end of its file."""
+    path = next(iter(glob.glob(HOME + "/.claude/projects/*/%s.jsonl" % glob.escape(sid))), None)
+    if not path: return ""
+    size, known = os.path.getsize(path), acts.get(sid)
+    if known and known[0] == size: return known[1]
+    with open(path, "rb") as f:
+        f.seek(max(0, size - 200000)); lines = f.read().split(b"\n")[1 if size > 200000 else 0:]
+    text = known[1] if known else ""
+    for line in reversed(lines):
+        if b'"assistant"' not in line: continue
+        try: d = json.loads(line)
+        except ValueError: continue
+        if d.get("type") != "assistant" or d.get("isSidechain"): continue
+        parts = [c for c in (d.get("message") or {}).get("content") or [] if isinstance(c, dict)]
+        c = next((c for c in reversed(parts) if c.get("type") == "tool_use" or (c.get("type") == "text" and c["text"].strip())), None)
+        if not c: continue
+        if c["type"] == "text": text = " ".join(re.sub(r"[*`#]+", "", c["text"]).split())[:200]
+        else:
+            i = c.get("input") or {}; what = i.get("description") or i.get("file_path") or i.get("pattern") or i.get("query") or i.get("url") or ""
+            text = (c.get("name", "").split("__")[-1] + "  ·  " + (os.path.basename(what) if i.get("file_path") and not i.get("description") else str(what)))[:200].rstrip(" ·")
+        break
+    acts[sid] = (size, text)
+    return text
+
 def sessions():
     out = {}
     for path in glob.glob(HOME + "/.claude/sessions/*.json"):
         s = load(path)
         if s.get("sessionId") and os.path.exists("/proc/%s" % s.get("pid")):
-            out[s["sessionId"]] = {"id": s["sessionId"], "title": s.get("name") or "Claude", "status": s.get("status", "idle"), "since": s.get("statusUpdatedAt", 0)}
+            cwd = s.get("cwd", "")
+            out[s["sessionId"]] = {"cwd": cwd, "where": "Home" if cwd == HOME else os.path.basename(cwd), "doing": doing(s["sessionId"]), "id": s["sessionId"], "title": s.get("name") or "Claude", "status": s.get("status", "idle"), "since": s.get("statusUpdatedAt", 0)}
     return out
 
 def recent():

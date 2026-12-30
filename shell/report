@@ -1,0 +1,45 @@
+#!/usr/bin/python3 -I
+"""report <since, unix time>: what happened meanwhile, as JSON. Claude's conversations, commits and what waits for you."""
+import datetime as dt, glob, json, os, re, subprocess, sys
+since, HOME = float(sys.argv[1]), os.path.expanduser("~")
+PROJECTS = os.path.realpath(os.environ.get("PRISM_PROJECTS", HOME + "/Documents/Dev"))
+def when(s): return dt.datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
+def plain(s): return " ".join(re.sub(r"[*`#|]+|\[([^\]]+)\]\([^)]+\)", r"\1", s).split())
+
+live = {}
+for path in glob.glob(HOME + "/.claude/sessions/*.json"):
+    try:
+        with open(path) as f: s = json.load(f)
+    except (OSError, ValueError): continue
+    if os.path.exists("/proc/%s" % s.get("pid")): live[s.get("sessionId")] = s
+
+talks = []
+for path in glob.glob(HOME + "/.claude/projects/*/*.jsonl"):
+    if os.path.getmtime(path) < since: continue
+    title, cwd, said, files, first, last = "", "", "", set(), 0, 0
+    with open(path, "rb") as f:
+        for line in f:
+            if b'"ai-title"' not in line and b'"custom-title"' not in line and b'"assistant"' not in line: continue
+            try: d = json.loads(line)
+            except ValueError: continue
+            if d.get("type") == "ai-title": title = title or d.get("aiTitle", "")
+            elif d.get("type") == "custom-title": title = d.get("customTitle") or title
+            elif d.get("type") == "assistant" and not d.get("isSidechain") and d.get("timestamp") and when(d["timestamp"]) >= since:
+                cwd, last = d.get("cwd", cwd), when(d["timestamp"]); first = first or last
+                for c in (d.get("message") or {}).get("content") or []:
+                    if not isinstance(c, dict): continue
+                    if c.get("type") == "text" and c.get("text", "").strip(): said = c["text"]
+                    if c.get("type") == "tool_use" and c.get("name") in ("Edit", "Write", "MultiEdit"): files.add((c.get("input") or {}).get("file_path"))
+    if not last: continue
+    s = live.get(os.path.basename(path)[:-6], {})
+    talks.append({"title": s.get("name") or title or "Claude", "where": "Home" if cwd == HOME else os.path.basename(cwd), "minutes": round((last - first) / 60),
+                  "files": len(files), "said": plain(said)[:260], "status": s.get("status", ""), "at": last})
+talks.sort(key=lambda t: (t["status"] in ("", "idle", "busy"), -t["at"]))
+
+commits = []
+for git in glob.glob(PROJECTS + "/*/.git") + glob.glob(PROJECTS + "/*/*/.git"):
+    log = os.path.join(git, "logs/HEAD")
+    if not os.path.isfile(log) or os.path.getmtime(log) < since: continue
+    r = subprocess.run(["git", "-C", os.path.dirname(git), "log", "--branches", f"--since=@{int(since)}", "--format=%h%x09%s"], capture_output=True, text=True)
+    commits += [{"repo": os.path.basename(os.path.dirname(git)), "id": l.split("\t")[0], "text": l.split("\t", 1)[1]} for l in r.stdout.splitlines()]
+print(json.dumps({"talks": talks[:4], "more": max(0, len(talks) - 4), "commits": commits[:6], "allCommits": len(commits), "waiting": sum(t["status"] not in ("", "idle", "busy") for t in talks)}))

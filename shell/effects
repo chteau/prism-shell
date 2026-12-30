@@ -1,6 +1,6 @@
 #!/usr/bin/python3 -I
-"""effects [state | init | <light|edges|ripple|bars|icons|mono> <on|off|toggle>]
-light: windows open and close like light through a prism. edges: spectrum outline. ripple: the wallpaper moves under the cursor. bars: Prism title bars in GTK apps. icons: Prism icons in every app. mono: those icons without their colours."""
+"""effects [state | init | focus <on|off> | <light|edges|ripple|living|bars|icons|mono> <on|off|toggle>]
+light: windows open and close like light through a prism. edges: spectrum outline. ripple: the wallpaper moves under the cursor. living: it follows your music and the time of day. bars: Prism title bars in GTK apps. icons: Prism icons in every app. mono: those icons without their colours."""
 import json, os, re, subprocess, sys
 HERE = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 CONFIG = os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config"))
@@ -36,19 +36,21 @@ def icons(s, asked):
         if now not in OURS: s["before"] = now; write(SAVED, json.dumps(s))
         if now != want: use(want)
     elif not s["icons"] and asked and get() in OURS: use(s.get("before") or "Adwaita")
-def apply(s, asked=False):
+def apply(s, asked=False, focus=False):
     lines = [f'include optional=true "{HERE}/session/effects/{k}.kdl"\n' for k in ("light", "edges") if s[k]]
+    if focus: lines.append(f'include optional=true "{HERE}/session/effects/focus.kdl"\n')
     text = "// Written by Prism; change it in the system panel or with `prism effects`.\n" + "".join(lines)
     if read(KDL) != text: write(KDL, text)
     bars(s["bars"])
     icons(s, asked)
-state = {"light": True, "edges": True, "ripple": True, "bars": True, "icons": True, "mono": False}
+state = {"light": True, "edges": True, "ripple": True, "living": True, "bars": True, "icons": True, "mono": False}
 try: state.update(json.loads(read(SAVED)))
 except ValueError: pass
 what = sys.argv[1] if len(sys.argv) > 1 else "state"
 if what in state and len(sys.argv) > 2 and sys.argv[2] in ("on", "off", "toggle"):
     state[what] = not state[what] if sys.argv[2] == "toggle" else sys.argv[2] == "on"
     write(SAVED, json.dumps(state)); apply(state, what in ("icons", "mono"))
+elif what == "focus": apply(state, focus=sys.argv[2:] == ["on"])
 elif what == "init": apply(state)
 elif what != "state": sys.exit(__doc__)
 print(json.dumps(state))

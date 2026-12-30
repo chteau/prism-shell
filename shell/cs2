@@ -1,0 +1,62 @@
+#!/usr/bin/python3 -I
+"""cs2 setup: asks Counter-Strike 2 to report the match to Prism (Valve's Game State Integration; takes effect at the next start of the game).
+cs2: listens on this computer only and prints one JSON line per change."""
+import hmac, http.server, json, os, re, secrets, sys, time
+PORT = 27532
+KEY = os.path.join(os.environ.get("XDG_STATE_HOME", os.path.expanduser("~/.local/state")), "prism/cs2.key")
+def token():
+    try:
+        with open(KEY) as f: return f.read().strip()
+    except OSError:
+        os.makedirs(os.path.dirname(KEY), exist_ok=True); t = secrets.token_hex(16)
+        with open(os.open(KEY, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f: f.write(t)
+        return t
+def setup():
+    try:
+        with open(os.path.realpath(os.path.expanduser("~/.steam/steam")) + "/steamapps/libraryfolders.vdf") as f: roots = re.findall(r'"path"\s+"([^"]+)"', f.read())
+    except OSError: return
+    text = f'''"Prism"
+{{
+  "uri" "http://127.0.0.1:{PORT}"
+  "timeout" "2.0"
+  "buffer" "0.1"
+  "throttle" "0.2"
+  "heartbeat" "15.0"
+  "auth" {{ "token" "{token()}" }}
+  "data" {{ "provider" "1" "map" "1" "round" "1" "player_id" "1" "player_state" "1" "player_match_stats" "1" }}
+}}
+'''
+    for r in roots:
+        cfg = r + "/steamapps/common/Counter-Strike Global Offensive/game/csgo/cfg"; path = cfg + "/gamestate_integration_prism.cfg"
+        if not os.path.isdir(cfg): continue
+        try:
+            with open(path) as f: same = f.read() == text
+        except OSError: same = False
+        if not same:
+            with open(path, "w") as f: f.write(text)
+if sys.argv[1:] == ["setup"]: setup(); sys.exit()
+
+secret, shown, planted = token(), "", 0
+class Game(http.server.BaseHTTPRequestHandler):
+    timeout = 5
+    def log_message(self, *a): pass
+    def do_POST(self):
+        global shown, planted
+        try: d = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 1 << 20)))
+        except ValueError: d = {}
+        self.send_response(200); self.send_header("Content-Length", "0"); self.end_headers()
+        if not isinstance(d, dict) or not hmac.compare_digest(str((d.get("auth") or {}).get("token")), secret): return
+        m, r, p = d.get("map") or {}, d.get("round") or {}, d.get("player") or {}
+        bomb = r.get("bomb", "")
+        if bomb != "planted": planted = 0
+        elif not planted: planted = time.time()
+        mine = p.get("steamid") == (d.get("provider") or {}).get("steamid")  # not whoever you watch after dying
+        s, st = p.get("match_stats") or {}, p.get("state") or {}
+        out = {"map": m.get("name", ""), "phase": m.get("phase", ""), "round": m.get("round", 0), "ct": (m.get("team_ct") or {}).get("score", 0), "t": (m.get("team_t") or {}).get("score", 0),
+               "freeze": r.get("phase") == "freezetime", "bomb": bomb, "planted": planted, "team": p.get("team", "") if mine else None}
+        if mine: out["me"] = {"kills": s.get("kills", 0), "assists": s.get("assists", 0), "deaths": s.get("deaths", 0), "mvps": s.get("mvps", 0), "money": st.get("money", 0), "round": st.get("round_kills", 0), "heads": st.get("round_killhs", 0)}
+        line = json.dumps(out)
+        if line != shown: shown = line; print(line, flush=True)
+class Server(http.server.ThreadingHTTPServer): daemon_threads = True
+try: Server(("127.0.0.1", PORT), Game).serve_forever()
+except (KeyboardInterrupt, BrokenPipeError): pass

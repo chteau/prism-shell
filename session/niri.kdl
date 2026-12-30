@@ -92,6 +92,12 @@ binds {
     Mod+Space repeat=false { spawn "prism" "toggle" "apps"; }
     Mod+P repeat=false { spawn "prism" "toggle" "projects"; }
     Mod+G repeat=false { spawn "prism" "toggle" "games"; }
+    Mod+K repeat=false { spawn "prism" "toggle" "claude"; }
+    Mod+D repeat=false { spawn "prism" "toggle" "scenes"; }
+    Mod+B repeat=false { spawn "prism" "toggle" "phone"; }
+    Mod+Z repeat=false { spawn "prism" "lens"; }
+    Mod+Shift+F repeat=false { spawn "prism" "focus"; }
+    Mod+S repeat=false { spawn "prism" "toggle" "shelf"; }
     Mod+C repeat=false { spawn "prism" "toggle" "clips"; }
     Mod+Shift+W repeat=false { spawn "prism" "toggle" "wallpaper"; }
     Mod+grave repeat=false { spawn "prism" "drop"; }
@@ -101,6 +107,7 @@ binds {
     Mod+Return repeat=false { spawn "prism" "terminal"; }
     Mod+T repeat=false { spawn "prism" "terminal"; }
     Mod+E repeat=false { spawn "prism" "files"; }
+    Mod+Shift+N repeat=false { spawn "prism" "nightshift"; }
     Mod+L repeat=false { spawn "prism" "lock"; }
     Mod+Tab repeat=false { toggle-overview; }
     Mod+Shift+Slash { show-hotkey-overlay; }

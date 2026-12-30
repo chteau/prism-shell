@@ -1,0 +1,26 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><title>Prism</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;padding:max(28px,env(safe-area-inset-top)) 18px 40px;background:radial-gradient(90% 50% at 20% 0,#4a2f78 0,transparent 70%),radial-gradient(80% 45% at 100% 20%,#1f4a78 0,transparent 70%),#0d0d18;color:#e8e9f8;font:16px/1.4 -apple-system,Inter,Roboto,sans-serif}
+main{max-width:520px;margin:auto;display:grid;gap:14px}h1{font-size:26px;margin:0 4px 6px}h1 small{display:block;font-size:14px;font-weight:400;color:#a9adcb}
+section{background:#ffffff14;border:1px solid #ffffff26;border-radius:24px;padding:16px}h2{font-size:15px;margin:0 0 10px}
+textarea{width:100%;height:92px;resize:none;border:0;border-radius:14px;padding:12px;background:#0006;color:inherit;font:inherit}
+button,label.b,a.f{display:block;width:100%;margin-top:10px;padding:14px;border:0;border-radius:16px;background:#cba6f733;color:#e3cffb;font:600 16px/1.2 inherit;font-family:inherit;text-align:center;text-decoration:none}
+label.b input{position:absolute;opacity:0;width:1px}a.f{background:#ffffff14;color:inherit;text-align:left;overflow-wrap:anywhere}a.f small{color:#a9adcb;font-weight:400}p{margin:8px 4px 0;color:#a9adcb;font-size:14px}progress{width:100%;margin-top:10px;accent-color:#cba6f7}[hidden]{display:none!important}
+</style><main><h1>Prism<small id="who">Connecting…</small></h1><div id="on" hidden style="display:grid;gap:14px">
+<section><h2>Send to the computer</h2><label class="b">Photos and files<input id="pick" type="file" multiple></label><progress id="bar" max="1" value="0" hidden></progress>
+<textarea id="out" style="margin-top:12px" placeholder="Paste text here"></textarea><button id="send">Copy it on the computer</button><p id="said"></p></section>
+<section id="clip" hidden><h2>From the computer</h2><textarea id="in" readonly></textarea><button id="take">Copy</button></section>
+<section id="files" hidden><h2>On the shelf</h2><div id="list"></div></section></div></main>
+<script>
+const $=i=>document.getElementById(i),key=location.hash.slice(1),head=key?{"X-Prism":key}:{};let seen="";
+const size=n=>n<1e6?Math.ceil(n/1e3)+" KB":(n/1e6).toFixed(1)+" MB";
+async function look(){try{const r=await fetch("/state",{headers:head});if(!r.ok){$("who").textContent="Scan the code in Prism's phone tab to pair this phone.";$("on").hidden=true;return}
+const s=await r.json();$("who").textContent="Linked to "+s.name;$("on").hidden=false;const now=JSON.stringify(s);if(now===seen)return;seen=now;
+$("clip").hidden=!s.text;$("in").value=s.text;$("files").hidden=!s.files.length;$("list").replaceChildren(...s.files.map((f,i)=>{const a=document.createElement("a"),m=document.createElement("small");a.className="f";a.href="/file/"+i;a.textContent=f.name+" ";m.textContent=size(f.size);a.append(m);return a}))}
+catch(e){$("who").textContent="The computer does not answer. Same Wi-Fi?"}}
+function put(f){return new Promise((ok,no)=>{const x=new XMLHttpRequest();x.open("POST","/file");if(key)x.setRequestHeader("X-Prism",key);x.setRequestHeader("X-Name",encodeURIComponent(f.name));x.upload.onprogress=e=>$("bar").value=e.loaded/e.total;x.onload=()=>x.status===200?ok():no(x.responseText);x.onerror=()=>no("The connection was lost");x.send(f)})}
+$("pick").onchange=async e=>{const all=[...e.target.files];$("bar").hidden=false;try{for(const[i,f]of all.entries()){$("said").textContent=`Sending ${i+1} of ${all.length}`;await put(f)}$("said").textContent=all.length+(all.length>1?" files":" file")+" sent to Downloads"}catch(x){$("said").textContent=x}$("bar").hidden=true;e.target.value=""};
+$("send").onclick=async()=>{const t=$("out").value;if(!t)return;const r=await fetch("/text",{method:"POST",headers:head,body:t}).catch(()=>0);$("said").textContent=r&&r.ok?"Copied on the computer":"It was not sent";if(r&&r.ok)$("out").value=""};
+$("take").onclick=()=>{$("in").focus();$("in").setSelectionRange(0,1e7);document.execCommand("copy");$("take").textContent="Copied";setTimeout(()=>$("take").textContent="Copy",1500)};
+look();setInterval(()=>document.hidden||look(),3000)
+</script></html>

@@ -25,7 +25,7 @@ ShellRoot {
     onAsleepChanged: if (asleep) { pane = ""; flash = "" }
 
     Timer { id: flashTimer; interval: 1800; onTriggered: root.flash = "" }
-    Timer { id: leaveTimer; interval: 700; running: root.pane && root.wasInside && !hover.hovered; onTriggered: root.pane = "" }
+    Timer { id: leaveTimer; interval: 700; running: root.pane && root.wasInside && !hover.hovered && !Shelf.dragging; onTriggered: root.pane = "" }
     property bool wasInside: false
     onPaneChanged: {
         wasInside = pane !== "" && hover.hovered
@@ -48,16 +48,21 @@ ShellRoot {
     }
 
     LazyLoader { active: Session.full; GameMode {} }
+    Loader { id: lens; active: Session.full; source: "Lens.qml" }
+    Binding { target: Phone; property: "wanted"; value: Session.full }
+    LazyLoader { active: Session.full; Cs2 { playScreen: root.screen } }
+    Binding { target: Beat; property: "wanted"; value: Session.full && !root.asleep }
+    Process { running: Session.full; command: [Quickshell.shellPath("history"), "watch"] }
     Process { running: Session.full; command: ["wl-paste", "--watch", Quickshell.shellPath("clips"), "add"] }
     Connections {
         target: Feed
         function onHappened() {
             root.show("event")
             // Hidden behind a fullscreen game: a sound instead.
-            if (root.asleep && !Notifs.dnd) Quickshell.execDetached(["pw-play", "/usr/share/sounds/freedesktop/stereo/complete.oga"])
+            if (root.asleep && !Notifs.dnd && !Notifs.night) Quickshell.execDetached(["pw-play", "/usr/share/sounds/freedesktop/stereo/complete.oga"])
         }
     }
-    Variants { model: Session.full ? Quickshell.screens : []; Widgets { shown: modelData !== root.screen || !root.asleep } }
+    Variants { model: Session.full ? Quickshell.screens : []; Widgets { shown: !Focus.on && (modelData !== root.screen || !root.asleep) } }
     Connections { target: Notifs; function onArrived() { root.show("notif") } }
     Variants {
         model: Session.full ? Quickshell.screens : []
@@ -84,9 +89,13 @@ ShellRoot {
         target: "prism"
         function toggle(pane: string): void { root.gameMode = false; root.pane = root.pane === pane ? "" : pane }
         function screenshot(): void { root.pane = ""; if (shot.item) shot.item.start() }
+        function lens(): void { root.pane = ""; if (lens.item) lens.item.start() }
+        function focus(minutes: int): void { if (Session.full) minutes ? Focus.start(minutes) : Focus.toggle() }
+        function scene(name: string): void { if (Session.full) Scenes.start(name) }
         function done(code: int, seconds: int, command: string): void {
             Feed.announce({ icon: code ? "\uf057" : "\uf058", color: code ? "#f38ba8" : "#a6e3a1", title: (code ? "Failed" : "Finished") + " in " + (seconds < 90 ? seconds + " s" : Math.round(seconds / 60) + " min"), text: command, open: null })
         }
+        function night(on: bool): void { Notifs.night = on }
         function game(): void { root.gameMode = !root.gameMode }
         function state(): string { return JSON.stringify({ mode: root.mode, pane: root.pane, asleep: root.asleep, visible: win.visible, focused: notch.Window.active }) }
     }
@@ -132,7 +141,7 @@ ShellRoot {
             id: notch
             readonly property var sizes: ({ idle: [150, 9], peek: [330, 44], volume: [280, 44], track: [350, 60], notif: [380, 66], event: [380, 66] })
             x: (parent.width - width) / 2
-            readonly property int paneWidth: ["games", "wallpaper"].includes(root.pane) ? 736 : 392
+            readonly property int paneWidth: ["games", "wallpaper"].includes(root.pane) ? 736 : 440
             width: root.pane ? paneWidth + 48 : (sizes[root.mode] ?? sizes.idle)[0]
             height: root.pane ? 62 + (paneLoader.item?.implicitHeight ?? 0) + 20 : (sizes[root.mode] ?? sizes.idle)[1]
             clip: true
@@ -142,6 +151,18 @@ ShellRoot {
             HoverHandler { id: hover; onHoveredChanged: if (hovered && root.pane) root.wasInside = true }
             TapHandler { enabled: !root.pane && root.mode !== "event"; onTapped: root.pane = Media.playing ? "music" : "calendar" }
             Keys.onEscapePressed: root.pane = ""
+            // Files held over the notch open the shelf.
+            DropArea {
+                anchors { fill: parent; margins: -14 }
+                enabled: Session.full; keys: ["text/uri-list"]
+                property string before
+                onEntered: { before = root.pane; if (!Shelf.dragging) root.pane = "shelf" }
+                onExited: if (!Shelf.dragging && before !== "shelf") root.pane = before
+                onDropped: d => {
+                    if (!Shelf.dragging) Shelf.add(d.urls.map(u => decodeURIComponent(String(u).replace("file://", ""))).filter(p => p.startsWith("/")).map(p => p.replace(/\/$/, "")))
+                    d.accept(Qt.CopyAction)
+                }
+            }
 
             component Face: Item {
                 property bool shown
@@ -155,7 +176,7 @@ ShellRoot {
                 shown: root.mode === "peek"
                 SystemClock { id: minutes; precision: SystemClock.Minutes }
                 Label { id: time; x: 20; anchors.verticalCenter: parent.verticalCenter; text: Qt.formatTime(minutes.date, "HH:mm"); font { pixelSize: 16; weight: Font.DemiBold } }
-                Label { anchors { left: time.right; right: parent.right; leftMargin: 14; rightMargin: 20; verticalCenter: parent.verticalCenter } horizontalAlignment: Text.AlignRight; color: Theme.dim; text: Media.title || Qt.formatDate(minutes.date, "dddd d MMMM") }
+                Label { anchors { left: time.right; right: parent.right; leftMargin: 14; rightMargin: 20; verticalCenter: parent.verticalCenter } horizontalAlignment: Text.AlignRight; color: Theme.dim; text: Focus.on ? "Focus  " + Focus.clock : Media.title || Qt.formatDate(minutes.date, "dddd d MMMM") }
             }
             Face {
                 shown: root.mode === "volume"
@@ -192,10 +213,18 @@ ShellRoot {
                 }
                 TapHandler { onTapped: { root.flash = ""; if (Feed.event?.open) Feed.event.open() } }
             }
+            // Focus: the time that is left, along the notch's lower edge.
+            Rectangle {
+                z: 1; visible: Focus.on && !root.pane
+                anchors { bottom: parent.bottom; bottomMargin: root.mode === "idle" ? 3 : 4; horizontalCenter: parent.horizontalCenter }
+                width: (parent.width - 44) * (1 - Focus.part); height: 3; radius: 2
+                Behavior on width { NumberAnimation { duration: 900 } }
+                gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0; color: Theme.mauve } GradientStop { position: 1; color: Theme.blue } }
+            }
             // Filming: a red line, first.
             Rectangle { z: 1; visible: root.mode === "idle" && (shot.item?.filming ?? false); anchors.centerIn: parent; width: 46; height: 3; radius: 2; color: "#f38ba8" }
             // Claude at work: a purple line under the closed notch, orange when it waits for you.
-            Rectangle { visible: root.mode === "idle" && Feed.claude !== ""; anchors.centerIn: parent; width: 46; height: 3; radius: 2; color: Feed.claude === "waiting" ? "#fab387" : Theme.mauve }
+            Rectangle { visible: root.mode === "idle" && Feed.claude !== "" && !Focus.on; anchors.centerIn: parent; width: 46; height: 3; radius: 2; color: Feed.claude === "waiting" ? "#fab387" : Theme.mauve }
             Face {
                 shown: root.mode === "pane"
                 Row {
@@ -203,8 +232,9 @@ ShellRoot {
                     anchors.horizontalCenter: parent.horizontalCenter
                     spacing: 0
                     Repeater {
-                        model: ["apps", ...(Session.full ? ["projects", "games", "clips", "wallpaper"] : []), "calendar", "music", "audio", "system", ...(Session.full ? ["notifs"] : []), "power"]
-                        IconButton { required property string modelData; art: modelData; active: root.pane === modelData; onClicked: root.pane = modelData }
+                        id: tabs
+                        model: ["apps", ...(Session.full ? ["claude", "projects", "scenes", "games", "shelf", "clips", "phone", "wallpaper"] : []), "calendar", "music", "audio", "system", ...(Session.full ? ["notifs"] : []), "power"]
+                        IconButton { required property string modelData; implicitWidth: Math.min(36, notch.paneWidth / tabs.count); art: modelData; active: root.pane === modelData; onClicked: root.pane = modelData }
                     }
                 }
                 // Unloaded when closed, so timers, cava and nvidia-smi stop with it.
@@ -212,16 +242,20 @@ ShellRoot {
                     id: paneLoader
                     x: 24; y: 62
                     width: notch.paneWidth
-                    sourceComponent: ({ apps: apps, projects: projects, games: games, clips: clips, wallpaper: wallpaper, notifs: notifs, power: power, calendar: calendar, music: music, audio: audio, system: system })[root.pane] ?? null
+                    sourceComponent: ({ apps: apps, claude: claude, shelf: shelf, scenes: scenes, phone: phone, projects: projects, games: games, clips: clips, wallpaper: wallpaper, notifs: notifs, power: power, calendar: calendar, music: music, audio: audio, system: system })[root.pane] ?? null
                 }
                 Component { id: apps; LauncherPane { onLaunched: root.pane = "" } }
+                Component { id: claude; ClaudePane { onDone: root.pane = "" } }
+                Component { id: shelf; ShelfPane {} }
+                Component { id: scenes; ScenesPane { onDone: root.pane = "" } }
+                Component { id: phone; PhonePane {} }
                 Component { id: projects; ProjectsPane { onLaunched: root.pane = "" } }
                 Component { id: games; GamesPane { onDone: root.pane = "" } }
                 Component { id: clips; ClipsPane { onDone: root.pane = "" } }
                 Component { id: wallpaper; WallpaperPane {} }
                 Component { id: notifs; NotifPane {} }
-                Component { id: power; PowerPane { width: 392; onDone: root.pane = "" } }
-                Component { id: calendar; CalendarPane {} }
+                Component { id: power; PowerPane { width: 440; onDone: root.pane = "" } }
+                Component { id: calendar; CalendarPane { onDone: root.pane = "" } }
                 Component { id: music; MusicPane {} }
                 Component { id: audio; AudioPane {} }
                 Component { id: system; SystemPane { gameMode: root.gameMode; onGameModeToggled: root.gameMode = !root.gameMode } }

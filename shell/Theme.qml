@@ -15,13 +15,14 @@ Singleton {
     FontLoader { id: iconFont; source: Quickshell.shellPath("fonts/icons.ttf") }
 
     property bool ripple: true
+    property bool living: true
     property bool mono: false // app icons without their colours
     readonly property string art: "file://" + Quickshell.shellPath("../session/icons/Prism" + (mono ? "-Mono" : "") + "/256x256/")
     FileView {
         path: Quickshell.env("HOME") + "/.config/prism/effects.json"
         watchChanges: true; blockLoading: true; printErrors: false
         onFileChanged: reload()
-        onLoaded: { try { const on = JSON.parse(text()); root.ripple = on.ripple ?? true; root.mono = on.mono ?? false } catch (e) {} }
+        onLoaded: { try { const on = JSON.parse(text()); root.ripple = on.ripple ?? true; root.living = on.living ?? true; root.mono = on.mono ?? false } catch (e) {} }
     }
 
     // Written by the `wallpaper` helper; without it, what `prism start` found.

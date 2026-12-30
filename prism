@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# prism start | stop | toggle <apps|projects|games|clips|wallpaper|calendar|music|audio|system|notifs|power> | screenshot | game | state | files [folder] | terminal [folder] [command] | drop | effects [light|edges|ripple|bars|icons|mono] [on|off|toggle] | snap <left|right> | lock | sleep | session | greeter
+# prism start | stop | toggle <apps|claude|projects|scenes|games|shelf|phone|clips|wallpaper|calendar|music|audio|system|notifs|power> | screenshot | lens | focus [minutes] | scene <name> | game | state | files [folder] | terminal [folder] [command] | drop | effects [light|edges|ripple|living|bars|icons|mono] [on|off|toggle] | snap <left|right> | lock | sleep | nightshift | session | greeter
 set -euo pipefail
 D="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 if [ -d "$D/.toolchain" ]; then export PRISM_DEV=1; QS="$D/.toolchain/quickshell/bin/quickshell" NIRI="$D/.toolchain/niri/bin"
@@ -31,7 +31,9 @@ start)
 stop) exec "$QS" kill -p "$D/shell" ;;
 toggle) exec "$QS" ipc -p "$D/shell" call prism toggle "${2:-apps}" ;;
 done) exec "$QS" ipc -p "$D/shell" call prism done "$2" "$3" "$4" ;;
-screenshot|game|state) exec "$QS" ipc -p "$D/shell" call prism "$1" ;;
+focus) exec "$QS" ipc -p "$D/shell" call prism focus "${2:-0}" ;;
+scene) exec "$QS" ipc -p "$D/shell" call prism scene "${2:-}" ;;
+screenshot|lens|game|state) exec "$QS" ipc -p "$D/shell" call prism "$1" ;;
 terminal)
   dir="$(realpath -- "${2:-$HOME}")"; shift $(( $# > 2 ? 2 : $# ))
   g="$(command -v ghostty || echo /snap/bin/ghostty)"
@@ -51,6 +53,15 @@ lock|sleep)
   "$D/session/lock" "$QS" "$D/shell/lock.qml" &
   for _ in $(seq 50); do [ -e "$XDG_RUNTIME_DIR/prism-lock-ready" ] && exec systemctl suspend; sleep 0.1; done
   echo "The screen could not be locked, so the computer stays awake." >&2; exit 1 ;;
+nightshift)
+  # Again to wake up. The computer stays awake meanwhile, and notifications stay quiet.
+  "$QS" ipc -p "$D/shell/nightshift.qml" call nightshift stop > /dev/null 2>&1 && exit
+  exec 9> "$XDG_RUNTIME_DIR/prism-nightshift"; flock -n 9 || exit 0
+  quiet() { "$QS" ipc -p "$D/shell" call prism night "$1" > /dev/null 2>&1 9>&- || true; }
+  quiet true; trap 'quiet false' EXIT; trap 'exit 1' TERM INT HUP
+  if [ -f "$HOME/.config/prism/env" ]; then set -a; . "$HOME/.config/prism/env"; set +a; fi
+  export QT_QPA_PLATFORM=wayland
+  systemd-inhibit --what=idle:sleep --who=Prism --why="Night shift" "$QS" -p "$D/shell/nightshift.qml" 9>&- ;;
 files)
   export PRISM_FILES_PATH="$(realpath -- "${2:-$HOME}")"
   export QT_WAYLAND_DISABLE_WINDOWDECORATION=1 # it draws its own title bar

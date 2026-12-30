@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# shrink <file> [result]: a copy small enough to send, without visible loss. Prints where it is.
+# Videos: H.264 plays everywhere; AV1 is smaller but not every phone plays it, so only when H.264 is over the limit.
+set -uo pipefail
+LIMIT=20000000 # what Discord takes
+bytes() { stat -c %s "$1" 2> /dev/null || echo 0; }
+case "$(file -Lb --mime-type "$1")" in
+video/*)
+  out="${2:-${1%.*} (small).mp4}"; tmp="$(dirname "$out")/.shrink-$$"
+  trap 'rm -f "$tmp".*' EXIT
+  squeeze() { nice -n 15 ffmpeg -v error -y -i "$1" "${@:3}" -pix_fmt yuv420p -fps_mode vfr -c:a aac -b:a 128k -movflags +faststart "$2" < /dev/null; }
+  squeeze "$1" "$tmp.h264.mp4" -c:v libx264 -preset slow -crf 22 || rm -f "$tmp.h264.mp4"
+  best="$tmp.h264.mp4"
+  if [ ! -s "$best" ] || [ "$(bytes "$best")" -gt $LIMIT ]; then
+    if squeeze "$1" "$tmp.av1.mp4" -c:v libsvtav1 -preset 6 -crf 30 && { [ ! -s "$best" ] || [ "$(bytes "$tmp.av1.mp4")" -lt "$(bytes "$best")" ]; }; then best="$tmp.av1.mp4"; fi
+  fi ;;
+image/*)
+  out="${2:-${1%.*} (small).webp}"; tmp="$(dirname "$out")/.shrink-$$"
+  trap 'rm -f "$tmp".*' EXIT
+  best="$tmp.webp"; convert "$1" -auto-orient -strip -quality 88 "$best" 2> /dev/null ;;
+*) exit 2 ;;
+esac
+[ -s "$best" ] || exit 1
+mv "$best" "$out"; echo "$out"

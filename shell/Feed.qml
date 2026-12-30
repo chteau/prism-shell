@@ -16,6 +16,15 @@ Singleton {
     function waiting(s) { return s.status !== "busy" && s.status !== "idle" }
     function windowOf(title) { return ToplevelManager.toplevels.values.find(w => title && w.title.includes(title)) }
     function announce(e) { event = e; happened() }
+    // Goes to an open conversation, and types into it.
+    function show(s) { const w = windowOf(s.title); if (w) w.activate(); else announce({ icon: "\uf059", color: "#fab387", title: "Its window could not be found", text: s.title, open: null }) }
+    function say(s, text) { if (!saying.running) { saying.title = s.title; saying.exec([Quickshell.shellPath("say"), s.title, text]) } }
+    Process {
+        id: saying
+        property string title
+        stderr: StdioCollector { id: why }
+        onExited: code => { if (code) root.announce({ icon: "\uf057", color: "#f38ba8", title: why.text.trim() || "The message was not sent", text: saying.title, open: null }) }
+    }
     function resume(c) {
         const open = c.status !== undefined && c.status !== "" ? windowOf(c.title) : null
         if (open) return open.activate()

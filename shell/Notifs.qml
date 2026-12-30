@@ -8,6 +8,8 @@ Singleton {
     function iconOf(n) { return n.appIcon || DesktopEntries.byId(n.desktopEntry)?.icon || n.desktopEntry || "dialog-information" }
     property bool dnd: false
     property bool gaming: false     // set by GameMode; keeps your own choice above untouched
+    property bool focus: false      // set by Focus
+    property bool night: false      // set by "prism nightshift"
     readonly property var list: server.item?.trackedNotifications.values ?? []
     property var latest: null
     signal arrived
@@ -24,7 +26,7 @@ Singleton {
             onNotification: n => {
                 n.tracked = !n.transient
                 root.latest = { summary: n.summary, body: n.body, app: n.appName, icon: root.iconOf(n), image: n.image }
-                if (!(root.dnd || root.gaming) || n.urgency === NotificationUrgency.Critical) root.arrived()
+                if (!(root.dnd || root.gaming || root.night || root.focus) || n.urgency === NotificationUrgency.Critical) root.arrived()
             }
         }
     }

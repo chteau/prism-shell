@@ -18,6 +18,8 @@ Item {
         return Qt.matrix4x4(...[0, 1, 2, 3].reduce((all, r) => all.concat(v.map(d => d[r])), []))
     }
 
+    // Bass drops into the water, somewhere else each time.
+    Connections { target: Beat; function onHit(strength) { root.drop(root.width * (0.08 + 0.84 * Math.random()), root.height * (0.1 + 0.8 * Math.random()), 5 + 13 * strength) } }
     Image { id: picture; anchors.fill: parent; source: Theme.sharpUrl; fillMode: Image.PreserveAspectCrop }
     Loader {
         anchors.fill: parent
@@ -32,6 +34,25 @@ Item {
             property matrix4x4 d: root.columns(12)
             fragmentShader: Quickshell.shellPath("shaders/ripple.frag.qsb")
         }
+    }
+    // The light of the hour: rose at dawn, clear by day, amber in the evening, blue at night.
+    SystemClock { id: clock; precision: SystemClock.Minutes }
+    Rectangle {
+        readonly property var hours: [[0, 0.13, 0.18, 0.45, 0.20], [5, 0.16, 0.18, 0.45, 0.18], [7, 1.0, 0.55, 0.62, 0.13], [9.5, 1, 1, 1, 0], [16.5, 1, 1, 1, 0], [19.5, 1.0, 0.55, 0.25, 0.13], [21.5, 0.42, 0.22, 0.60, 0.15], [24, 0.13, 0.18, 0.45, 0.20]]
+        anchors.fill: parent
+        visible: Theme.living
+        color: {
+            const h = clock.date.getHours() + clock.date.getMinutes() / 60, i = Math.max(1, hours.findIndex(k => k[0] > h)), a = hours[i - 1], b = hours[i], t = (h - a[0]) / (b[0] - a[0])
+            const c = [1, 2, 3, 4].map(k => a[k] + (b[k] - a[k]) * t)
+            return Qt.rgba(...c)
+        }
+    }
+    // While you focus, it goes dark and out of focus.
+    Image {
+        anchors.fill: parent; source: visible ? Theme.blurredUrl : ""; fillMode: Image.PreserveAspectCrop
+        visible: opacity > 0; opacity: Focus.on ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: 700; easing.type: Easing.InOutCubic } }
+        Rectangle { anchors.fill: parent; color: "#99080810" }
     }
     FrameAnimation {
         running: root.drops.length > 0

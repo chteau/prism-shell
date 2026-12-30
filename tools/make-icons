@@ -17,12 +17,12 @@ CMAP, GLYPHS, EM = FONT.getBestCmap(), FONT.getGlyphSet(), FONT["head"].unitsPer
 BOTTOM = FONT["hhea"].descent
 
 # The shell's font answers to the code points the QML already uses.
-SHELL = {0xf002: "search", 0xf07b: "folder", 0xf11b: "gamepad-2", 0xf0ea: "clipboard-list", 0xf03e: "image", 0xf186: "moon", 0xf028: "volume-2",
+SHELL = {0xf002: "search", 0xf07b: "folder", 0xf11b: "gamepad-2", 0xf0ea: "clipboard-list", 0xf03e: "image", 0xf186: "moon", 0xf1b2: "pyramid", 0xf028: "volume-2",
     0xf026: "volume-x", 0xf001: "music", 0xf011: "power", 0xf0a0: "hard-drive", 0xf061: "arrow-right", 0xf058: "circle-check", 0xf057: "circle-x",
     0xf021: "refresh-cw", 0xf2db: "cpu", 0xf1f8: "trash-2", 0xf1f6: "bell-off", 0xf1ec: "calculator", 0xf192: "circle-dot", 0xf15c: "file-text",
     0xf15b: "file", 0xf131: "mic-off", 0xf130: "mic", 0xf120: "terminal", 0xf108: "monitor", 0xf0f3: "bell", 0xf08b: "log-out", 0xf073: "calendar",
     0xf06e: "eye", 0xf062: "arrow-up", 0xf059: "circle-help", 0xf054: "chevron-right", 0xf053: "chevron-left", 0xf051: "skip-forward", 0xf04c: "pause",
-    0xf04b: "play", 0xf048: "skip-back", 0xf023: "lock", 0xf019: "download", 0xf015: "house", 0xf00d: "x", 0xf00a: "layout-grid", 0xf008: "film"}
+    0xf04b: "play", 0xf048: "skip-back", 0xf023: "lock", 0xf019: "download", 0xf015: "house", 0xf00d: "x", 0xf066: "minimize-2", 0xf00a: "layout-grid", 0xf008: "film"}
 
 SYMBOLIC = """
 actions action-unavailable:ban address-book-new:book-user application-exit:log-out appointment-new:calendar-plus bookmark-new:bookmark-plus call-start:phone call-stop:phone-off

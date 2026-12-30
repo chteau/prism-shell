@@ -5,11 +5,12 @@ Rectangle {
     id: root
     property alias text: input.text
     property string hint
+    property string glyph: "\uf002"
     signal step(int dx, int dy)
     signal accepted
     signal removed
     height: 42; radius: 21; color: "#1fffffff"
-    Icon { x: 14; anchors.verticalCenter: parent.verticalCenter; text: "\uf002"; font.pixelSize: 20; color: Theme.dim }
+    Icon { x: 14; anchors.verticalCenter: parent.verticalCenter; text: root.glyph; font.pixelSize: 20; color: Theme.dim }
     Label { anchors.fill: input; verticalAlignment: Text.AlignVCenter; visible: !input.text; text: root.hint; color: Theme.dim; font.pixelSize: 15 }
     TextInput {
         id: input

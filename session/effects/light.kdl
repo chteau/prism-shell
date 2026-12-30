@@ -23,22 +23,25 @@ animations {
         "
     }
     window-close {
-        duration-ms 260
-        curve "ease-out-quad"
+        duration-ms 320
+        curve "linear"
         custom-shader r"
             vec4 at(vec2 uv) {
                 if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return vec4(0.0);
                 return texture2D(niri_tex, (niri_geo_to_tex * vec3(uv, 1.0)).st);
             }
             vec4 close_color(vec3 coords_geo, vec3 size_geo) {
-                float p = niri_clamped_progress;
-                vec2 uv = (coords_geo.xy - 0.5) / mix(1.0, 0.96, p) + 0.5;
-                // Slanted slabs slide apart, each a little differently.
-                float slab = floor((uv.x + uv.y * 0.35) * 7.0);
-                uv.y += (fract(sin(slab * 12.9898) * 43758.5453) - 0.5) * 0.10 * p * p;
-                vec2 off = vec2(0.07, 0.02) * p;
+                // The same, backwards, curve included.
+                float t = niri_clamped_progress, q = t * t * t, p = 1.0 - q;
+                vec2 uv = (coords_geo.xy - 0.5) / mix(0.94, 1.0, p) + 0.5;
+                vec2 off = vec2(0.055, 0.018) * q * q;
                 vec4 r = at(uv - off), g = at(uv), b = at(uv + off);
-                return vec4(r.r, g.g, b.b, max(g.a, max(r.a, b.a) * 0.5)) * (1.0 - p) * (1.0 - p);
+                vec4 c = vec4(r.r, g.g, b.b, max(g.a, max(r.a, b.a) * 0.6)) * smoothstep(0.0, 0.55, p);
+                // A slanted beam sweeps across and splits on its way.
+                float x = uv.x + uv.y * 0.35 - mix(-0.25, 1.6, p);
+                vec3 beam = vec3(exp(-pow((x + 0.05) * 16.0, 2.0)), exp(-pow(x * 16.0, 2.0)), exp(-pow((x - 0.05) * 16.0, 2.0)));
+                c.rgb += beam * 0.55 * q * g.a;
+                return c;
             }
         "
     }

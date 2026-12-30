@@ -77,7 +77,7 @@ Column {
             stdout: StdioCollector { onStreamFinished: { try { effects.on = JSON.parse(text) } catch (e) {} } }
         }
         Repeater {
-            model: [["light", "Refraction"], ["edges", "Spectrum"], ["ripple", "Ripple"], ["bars", "Title bars"], ["icons", "Icons"]]
+            model: [["light", "Refraction"], ["edges", "Spectrum"], ["ripple", "Ripple"], ["living", "Living"], ["bars", "Title bars"], ["icons", "Icons"]]
             Rectangle {
                 id: chip
                 required property var modelData

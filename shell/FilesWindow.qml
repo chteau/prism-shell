@@ -15,6 +15,7 @@ FloatingWindow {
     property string renaming: ""
     property string problem: ""
     property var drives: []
+    property bool peeking: false
 
     title: path === home ? "Home" : path.split("/").pop() || "/"
     color: "transparent"
@@ -223,7 +224,8 @@ FloatingWindow {
             else if (e.key === Qt.Key_F2 && one) win.renaming = one.path
             else if (e.key === Qt.Key_F11) win.fullscreen = !win.fullscreen
             else if (e.key === Qt.Key_Backspace) win.goUp()
-            else if (e.key === Qt.Key_Escape) win.selected = []
+            else if (e.key === Qt.Key_Space && !ctrl && win.selected.length) win.peeking = !win.peeking
+            else if (e.key === Qt.Key_Escape) { if (win.peeking) win.peeking = false; else win.selected = [] }
             else if ((e.key === Qt.Key_Return || e.key === Qt.Key_Enter) && one) win.open(one)
             else if (!ctrl && e.text.trim()) { search.forceActiveFocus(); search.text = e.text }
             else return
@@ -334,6 +336,7 @@ FloatingWindow {
     Item {
         id: menuLayer
         anchors.fill: parent
+        z: 2
         MouseArea { anchors.fill: parent; visible: menu.visible; acceptedButtons: Qt.AllButtons; onPressed: menu.visible = false }
         Rectangle {
             id: menu
@@ -348,7 +351,7 @@ FloatingWindow {
                 anchors { fill: parent; margins: 6 }
                 Repeater {
                     model: win.selected.length ? [
-                        ...(menu.one ? [["Open", "Enter", () => win.open(menu.one)]] : []),
+                        ...(menu.one ? [["Open", "Enter", () => win.open(menu.one)], ["Look inside", "Space", () => win.peeking = true]] : []),
                         ["Copy", "Ctrl C", () => win.copy("copy")], ["Cut", "Ctrl X", () => win.copy("cut")],
                         ...(menu.one ? [["Rename", "F2", () => win.renaming = win.selected[0]]] : []),
                         ["Move to trash", "Del", () => win.trash()]
@@ -369,5 +372,11 @@ FloatingWindow {
                 }
             }
         }
+    }
+    Peek {
+        anchors.fill: parent
+        entry: win.peeking ? win.entries.find(e => e.path === win.selected[0]) ?? null : null
+        onClosed: { win.peeking = false; grid.forceActiveFocus() }
+        onLaunch: { const e = entry; win.peeking = false; win.open(e) }
     }
 }

@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# read-text <picture> <WxH+X+Y>: copies the text found in that part, and prints it. Everything stays on this computer.
+set -uo pipefail
+command -v tesseract > /dev/null || exit 127
+trap 'rm -f "$XDG_RUNTIME_DIR"/prism-lens-*.png' EXIT
+langs="$(tesseract --list-langs 2> /dev/null | tail -n +2 | grep -vx osd | paste -sd+)"
+# Letters on a screen are small and often light on dark: larger, and dark on light.
+dark="$(convert "$1" -crop "$2" +repage -colorspace Gray -format '%[fx:mean<0.5]' info:)"
+text="$(convert "$1" -crop "$2" +repage -colorspace Gray $([ "$dark" = 1 ] && echo -negate) -resize 300% -normalize -bordercolor white -border 20 png:- | tesseract - - -l "${langs:-eng}" --psm 6 2> /dev/null | sed -e 's/[[:space:]]*$//' | cat -s)"
+[ -n "${text//[[:space:]]/}" ] || exit 1
+printf %s "$text" | wl-copy; printf '%s\n' "$text"

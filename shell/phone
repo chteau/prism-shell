@@ -1,0 +1,295 @@
+#!/usr/bin/python3 -I
+"""phone: links phones to Prism while it runs. Talks in lines of JSON: state out, commands in.
+Files and text: a small page on the local network, for paired phones only. iPhone notifications and battery: Bluetooth (Apple's
+ANCS). Android notifications and battery: KDE Connect, when it is installed."""
+import base64, hmac, html, http.server, json, mimetypes, os, re, secrets, shutil, socket, struct, subprocess, sys, threading, time, unicodedata, urllib.parse
+from gi.repository import Gio, GLib
+HERE = os.path.dirname(os.path.realpath(__file__)); PORT = 27533
+KEEP = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "prism"); KEY = KEEP + "/phone.key"
+state = {"url": "", "qr": "", "phones": [], "pairing": False, "code": "", "problem": ""}
+shared = {"text": "", "files": []}      # what the phone may take: only what was put there on purpose
+lock = threading.Lock()
+def tell(**k):
+    with lock: print(json.dumps(k), flush=True)
+def show(**k): state.update(k); tell(state=state)
+
+def key(new=False):
+    if not new:
+        try: return open(KEY).read().strip()
+        except OSError: pass
+    os.makedirs(KEEP, exist_ok=True)
+    with os.fdopen(os.open(KEY, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f: f.write(secrets.token_urlsafe(24))
+    return open(KEY).read()
+secret = key()
+def downloads():
+    d = subprocess.run(["xdg-user-dir", "DOWNLOAD"], capture_output=True, text=True).stdout.strip()
+    home = os.path.expanduser("~")
+    return next((p for p in (d if d.rstrip("/") != home else "", home + "/Downloads") if p and os.path.isdir(p)), home)
+
+# ---- the page
+class Page(http.server.BaseHTTPRequestHandler):
+    timeout = 60
+    def log_message(self, *a): pass
+    def answer(self, code, body=b"", kind="text/plain; charset=utf-8", **headers):
+        self.send_response(code); self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(body)))
+        for k, v in {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'", **{k.replace("_", "-"): v for k, v in headers.items()}}.items(): self.send_header(k, v)
+        self.end_headers(); self.wfile.write(body)
+    def known(self):
+        # The address has to be ours too, so that no other website can speak through the phone's browser.
+        if self.headers.get("Host", "") != "%s:%d" % self.server.server_address[:2]: return False
+        given = self.headers.get("X-Prism") or (re.search(r"(?:^|;\s*)prism=([\w-]+)", self.headers.get("Cookie", "")) or [0, ""])[1]
+        return hmac.compare_digest(given.encode(), secret.encode())
+    def do_GET(self):
+        path = urllib.parse.urlsplit(self.path).path
+        if path == "/": return self.answer(200, open(HERE + "/phone.html", "rb").read(), "text/html; charset=utf-8")
+        if not self.known(): return self.answer(403, b"Not paired")
+        if path == "/state":
+            files = [{"name": os.path.basename(f), "size": os.path.getsize(f)} for f in shared["files"] if os.path.isfile(f)]
+            return self.answer(200, json.dumps({"name": socket.gethostname(), "text": shared["text"], "files": files}).encode(), "application/json", Set_Cookie=f"prism={secret}; HttpOnly; SameSite=Strict; Max-Age=31536000; Path=/")
+        m = re.fullmatch(r"/file/(\d{1,3})", path); files = [f for f in shared["files"] if os.path.isfile(f)]
+        if not m or int(m[1]) >= len(files): return self.answer(404)
+        f = files[int(m[1])]
+        with open(f, "rb") as src:
+            self.send_response(200); self.send_header("Content-Type", mimetypes.guess_type(f)[0] or "application/octet-stream"); self.send_header("Content-Length", str(os.fstat(src.fileno()).st_size))
+            self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + urllib.parse.quote(os.path.basename(f))); self.send_header("X-Content-Type-Options", "nosniff"); self.end_headers()
+            shutil.copyfileobj(src, self.wfile, 1 << 20)
+    def do_POST(self):
+        self.close_connection = True
+        if not self.known(): return self.answer(403, b"Not paired")
+        try: size = int(self.headers["Content-Length"])
+        except (TypeError, ValueError): return self.answer(411)
+        if self.path == "/text":
+            if not 0 < size <= 1 << 20: return self.answer(413)
+            text = self.rfile.read(size).decode(errors="replace")
+            subprocess.run(["wl-copy"], input=text.encode(), timeout=5); tell(got="text", text=" ".join(text.split())[:80]); return self.answer(200)
+        if self.path != "/file": return self.answer(404)
+        name = os.path.basename(urllib.parse.unquote(self.headers.get("X-Name", "")).replace("\\", "/"))
+        name = "".join(c for c in unicodedata.normalize("NFC", name) if unicodedata.category(c)[0] != "C").strip(" .")
+        while len(name.encode()) > 200: stem, end = os.path.splitext(name); name = (stem[:-1] + end) if stem[:-1] else name[-60:]
+        name = name or time.strftime("From phone %Y-%m-%d %H-%M-%S")
+        folder = downloads()
+        if size < 0 or size > shutil.disk_usage(folder).free - (1 << 30): return self.answer(507, b"Not enough space")
+        part = os.path.join(folder, f".prism-{secrets.token_hex(6)}.part"); left = size
+        try:
+            with open(part, "xb") as out:
+                while left:
+                    chunk = self.rfile.read(min(left, 1 << 20))
+                    if not chunk: raise ConnectionError
+                    out.write(chunk); left -= len(chunk)
+            stem, end = os.path.splitext(name); n = 1; path = os.path.join(folder, name)
+            while True:     # never over a file that is there
+                try: os.link(part, path); break
+                except FileExistsError: n += 1; path = os.path.join(folder, f"{stem} ({n}){end}")
+        except (OSError, ConnectionError): return self.answer(500, b"The file did not arrive")
+        finally:
+            if os.path.exists(part): os.remove(part)
+        tell(got="file", path=path); self.answer(200)
+
+def address():
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try: s.connect(("192.0.2.1", 9)); return s.getsockname()[0]      # sends nothing: only asks which way out is used
+    except OSError: return ""
+    finally: s.close()
+def private(ip): return bool(re.match(r"10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.", ip))
+server = None
+def serve():
+    global server
+    ip = address(); ip = ip if private(ip) else ""
+    if server and server.server_address[0] == ip: return True
+    if server: server.shutdown(); server.server_close(); server = None
+    if not ip: show(url="", qr="", problem="Not on a home network"); return True
+    try: server = http.server.ThreadingHTTPServer((ip, PORT), Page)
+    except OSError: show(url="", qr="", problem="Port %d is taken" % PORT); return True
+    server.daemon_threads = True; threading.Thread(target=server.serve_forever, daemon=True).start(); link(); return True
+def link():
+    if not server: return
+    url = f"http://{server.server_address[0]}:{PORT}/"
+    try: svg = subprocess.run(["qrencode", "-t", "SVG", "-m", "2", "-o", "-"], input=(url + "#" + secret).encode(), capture_output=True).stdout
+    except OSError: svg = b""
+    show(url=url, qr="data:image/svg+xml;base64," + base64.b64encode(svg).decode() if svg else "", problem="" if svg else "qrencode is not installed")
+
+# ---- notifications go to whatever shows the desktop's own
+session = Gio.bus_get_sync(Gio.BusType.SESSION); posted = {}
+def post(uid, app, title, body):
+    def done(bus, r):
+        try: posted[uid] = bus.call_finish(r)[0]
+        except GLib.Error: pass
+    session.call("org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify",
+        GLib.Variant("(susssasa{sv}i)", (app, posted.get(uid, 0), HERE + "/tabs/phone.svg", title or app, html.escape(body), [], {}, -1)), None, 0, 3000, None, done)
+def unpost(uid):
+    n = posted.pop(uid, 0)
+    if n: session.call("org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "CloseNotification", GLib.Variant("(u)", (n,)), None, 0, 3000, None, None)
+
+# ---- iPhone: Apple Notification Center Service
+ANCS = "7905f431-b5ce-4e99-a40f-4b1e122d00d0"; SOURCE, CONTROL, DATA = "9fbf120d-6301-42d9-8c58-25e699a21dbd", "69d1d8f3-45e1-49a8-9821-9bbdfdaad9d9", "22eac6e9-24d6-4bb5-be44-b36ace7c7bfb"
+APP, TITLE, SUBTITLE, MESSAGE = 0, 1, 2, 3
+class Iphone:
+    """One connected iPhone. Notifications are announced as numbers; their words are asked for one at a time."""
+    def __init__(self, path, control): self.path, self.control, self.queue, self.buffer, self.asked, self.names, self.since = path, control, [], b"", None, {}, 0
+    def source(self, raw):
+        if len(raw) != 8: return
+        event, flags, category, count, uid = struct.unpack("<BBBBI", raw)
+        if event == 2: self.queue = [u for u in self.queue if u != uid]; return unpost((self.path, uid))
+        if flags & 4: return            # was there before we connected
+        if uid not in self.queue: self.queue.append(uid)
+        self.next()
+    def next(self):
+        if self.asked is not None and time.monotonic() - self.since < 6: return
+        self.asked = None
+        if not self.queue: return
+        self.asked = self.queue.pop(0); self.buffer = b""; self.since = time.monotonic()
+        self.write(struct.pack("<BIBBHBHBH", 0, self.asked, APP, TITLE, 128, SUBTITLE, 128, MESSAGE, 600))
+    def write(self, raw):
+        def done(bus, r):
+            try: bus.call_finish(r)
+            except GLib.Error: self.asked = None    # it is gone already
+        system.call("org.bluez", self.control, "org.bluez.GattCharacteristic1", "WriteValue", GLib.Variant("(aya{sv})", (raw, {"type": GLib.Variant("s", "request")})), None, 0, 5000, None, done)
+    def data(self, raw):
+        if self.asked is None: return
+        self.buffer += raw
+        if isinstance(self.asked, str):     # the name of an app
+            head = b"\1" + self.asked.encode() + b"\0"; got = self.fields(len(head), 1) if self.buffer.startswith(head) else None
+            if got is None: return
+            app, rest = self.asked, self.waiting; self.names[app] = got.get(0) or app.split(".")[-1].capitalize()
+            self.asked = None; post((self.path, rest[0]), self.names[app], *rest[1:]); return self.next()
+        if len(self.buffer) >= 5 and struct.unpack("<BI", self.buffer[:5]) != (0, self.asked): self.buffer = b""; return
+        got = self.fields(5, 4)
+        if got is None: return
+        uid, app = self.asked, got.get(APP, ""); title, sub, body = (got.get(k, "") for k in (TITLE, SUBTITLE, MESSAGE)); body = "\n".join(t for t in (sub, body) if t)
+        if app and app not in self.names:
+            self.waiting = (uid, title, body); self.asked = app; self.buffer = b""; self.since = time.monotonic(); return self.write(b"\1" + app.encode() + b"\0\0")
+        self.asked = None; post((self.path, uid), self.names.get(app, "iPhone"), title, body); self.next()
+    def fields(self, at, count):
+        out = {}
+        for _ in range(count):
+            if len(self.buffer) < at + 3: return None
+            k, n = struct.unpack_from("<BH", self.buffer, at); at += 3
+            if len(self.buffer) < at + n: return None
+            out[k] = self.buffer[at:at + n].decode(errors="replace"); at += n
+        return out
+
+system = None; objects = {}; iphones = {}; AGENT = "/dev/prism/agent"; ADVERT = "/dev/prism/advert"; asking = None
+XML = Gio.DBusNodeInfo.new_for_xml("""<node><interface name="org.bluez.Agent1"><method name="Release"/><method name="Cancel"/>
+<method name="RequestConfirmation"><arg type="o" direction="in"/><arg type="u" direction="in"/></method><method name="RequestAuthorization"><arg type="o" direction="in"/></method>
+<method name="AuthorizeService"><arg type="o" direction="in"/><arg type="s" direction="in"/></method></interface>
+<interface name="org.bluez.LEAdvertisement1"><method name="Release"/><property name="Type" type="s" access="read"/><property name="SolicitUUIDs" type="as" access="read"/>
+<property name="LocalName" type="s" access="read"/><property name="Discoverable" type="b" access="read"/></interface></node>""")
+def bluez(path, iface, method, args=None, done=None):
+    def back(bus, r):
+        try: bus.call_finish(r); err = None
+        except GLib.Error as e: err = e.message
+        if done: done(err)
+    system.call("org.bluez", path, iface, method, args, None, 0, 30000, None, back)
+def agent(bus, sender, path, iface, method, args, call):
+    global asking
+    if method in ("RequestConfirmation", "RequestAuthorization") and state["pairing"]:
+        asking = call; show(code="%06d" % args[1] if method == "RequestConfirmation" else "?")
+    elif method == "AuthorizeService" and state["pairing"]: call.return_value(None)
+    elif method in ("Release", "Cancel"): asking = None; show(code=""); call.return_value(None)
+    else: call.return_dbus_error("org.bluez.Error.Rejected", "")
+def advert(bus, sender, path, iface, name):
+    return {"Type": GLib.Variant("s", "peripheral"), "SolicitUUIDs": GLib.Variant("as", [ANCS]), "LocalName": GLib.Variant("s", "Prism"), "Discoverable": GLib.Variant("b", True)}[name]
+def adapter(): return next((p for p, i in objects.items() if "org.bluez.LEAdvertisingManager1" in i and i.get("org.bluez.Adapter1", {}).get("Powered")), None)
+stop_timer = 0
+def pair(on):
+    global stop_timer
+    if on == state["pairing"]: return
+    a = adapter() if system else None
+    if on and not a: return show(problem="Turn Bluetooth on first")
+    if stop_timer: GLib.source_remove(stop_timer); stop_timer = 0
+    if not on:
+        answer(False); show(pairing=False, code="")
+        if a: bluez(a, "org.bluez.LEAdvertisingManager1", "UnregisterAdvertisement", GLib.Variant("(o)", (ADVERT,)))
+        return bluez("/org/bluez", "org.bluez.AgentManager1", "UnregisterAgent", GLib.Variant("(o)", (AGENT,)))
+    show(pairing=True, problem=""); stop_timer = GLib.timeout_add_seconds(180, lambda: pair(False) and False)
+    bluez("/org/bluez", "org.bluez.AgentManager1", "RegisterAgent", GLib.Variant("(os)", (AGENT, "DisplayYesNo")), lambda e: bluez("/org/bluez", "org.bluez.AgentManager1", "RequestDefaultAgent", GLib.Variant("(o)", (AGENT,))))
+    def said(err):
+        if err: pair(False); show(problem="Bluetooth said: " + err.split(": ")[-1][:80])
+    bluez(a, "org.bluez.LEAdvertisingManager1", "RegisterAdvertisement", GLib.Variant("(oa{sv})", (ADVERT, {})), said)
+def answer(yes):
+    global asking
+    call, asking = asking, None
+    if call: call.return_value(None) if yes else call.return_dbus_error("org.bluez.Error.Rejected", ""); show(code="")
+def look():
+    """Which iPhones are here, and start listening to the new ones."""
+    phones = []
+    for p, i in list(objects.items()):
+        dev = i.get("org.bluez.Device1")
+        if not dev or not dev.get("Connected"): continue
+        chars = {str(c.get("UUID", "")).lower(): q for q, j in objects.items() if q.startswith(p + "/") and (c := j.get("org.bluez.GattCharacteristic1"))}
+        if not {SOURCE, CONTROL, DATA} <= set(chars): continue
+        phones.append({"name": dev.get("Alias") or "iPhone", "battery": i.get("org.bluez.Battery1", {}).get("Percentage", -1), "kind": "iPhone"})
+        if p not in iphones and dev.get("Paired") and dev.get("ServicesResolved"):
+            iphones[p] = one = Iphone(p, chars[CONTROL]); one.chars = {chars[SOURCE]: one.source, chars[DATA]: one.data}
+            for c in (chars[DATA], chars[SOURCE]): bluez(c, "org.bluez.GattCharacteristic1", "StartNotify", None, lambda e, p=p: iphones.pop(p, None) if e else None)
+            if state["pairing"]: GLib.idle_add(lambda: pair(False) and False)
+    for p in [p for p in iphones if not objects.get(p, {}).get("org.bluez.Device1", {}).get("Connected")]: del iphones[p]
+    state["iphones"] = phones; merge()
+def merge():
+    phones = state.get("iphones", []) + state.get("androids", [])
+    if phones != state["phones"]: show(phones=phones)
+def changed(bus, sender, path, iface, signal, args):
+    if signal == "InterfacesAdded": objects.setdefault(args[0], {}).update(args[1]); path = args[0]; what = set(args[1])
+    elif signal == "InterfacesRemoved":
+        for i in args[1]: objects.get(args[0], {}).pop(i, None)
+        what = set(args[1])
+    else:
+        if args[0] == "org.bluez.GattCharacteristic1" and "Value" in args[1]:
+            for one in iphones.values():
+                if path in one.chars: one.chars[path](bytes(args[1]["Value"]))
+            return
+        objects.setdefault(path, {}).setdefault(args[0], {}).update(args[1]); what = {args[0]}
+    if what & {"org.bluez.Device1", "org.bluez.Battery1", "org.bluez.GattCharacteristic1"}: look()
+def bluetooth():
+    global system
+    try:
+        system = Gio.bus_get_sync(Gio.BusType.SYSTEM)
+        for i, handler, props in ((0, agent, None), (1, None, advert)): system.register_object((AGENT, ADVERT)[i], XML.interfaces[i], handler or (lambda b, s, p, f, m, a, call: call.return_value(None)), props, None)
+        system.signal_subscribe("org.bluez", None, None, None, None, 0, lambda b, s, p, i, n, a: changed(b, s, p, i, n, a.unpack()) if n in ("InterfacesAdded", "InterfacesRemoved", "PropertiesChanged") else None)
+        objects.update(system.call_sync("org.bluez", "/", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects", None, None, 0, 5000, None).unpack()[0]); look()
+    except GLib.Error: pass         # no Bluetooth here
+
+# ---- Android: KDE Connect shows the notifications itself, only the battery is asked for
+KDE = "org.kde.kdeconnect"
+def kde(path, iface, method, args, done): session.call(KDE, path, iface, method, args, None, 0, 3000, None, lambda b, r: done(b, r))
+def androids():
+    found = []
+    def ids(bus, r):
+        try: names = bus.call_finish(r)[0]
+        except GLib.Error: state["androids"] = []; return merge()
+        for i in names:
+            base = "/modules/kdeconnect/devices/" + i; phone = {"name": "Android", "battery": -1, "kind": "Android"}; found.append(phone)
+            def got(field):
+                def f(bus, r):
+                    try: phone[field] = bus.call_finish(r)[0]
+                    except GLib.Error: pass
+                    merge()
+                return f
+            for path, iface, prop, field in ((base, ".device", "name", "name"), (base + "/battery", ".device.battery", "charge", "battery")):
+                kde(path, "org.freedesktop.DBus.Properties", "Get", GLib.Variant("(ss)", (KDE + iface, prop)), got(field))
+        state["androids"] = found
+        if not names: merge()
+    kde("/modules/kdeconnect", KDE + ".daemon", "devices", GLib.Variant("(bb)", (True, True)), ids); return True
+
+heard = b""
+def command(source, cond):
+    global heard
+    raw = os.read(0, 65536)
+    if not raw: loop.quit(); return False
+    *lines, heard = (heard + raw).split(b"\n")
+    for line in lines: obey(json.loads(line))
+    return True
+def obey(c):
+    global secret
+    do = c["do"]
+    if do == "pair": pair(c["on"])
+    elif do == "answer": answer(c["yes"])
+    elif do == "files": shared["files"] = c["files"]
+    elif do == "clip":
+        r = subprocess.run(["wl-paste", "-n", "-t", "text"], capture_output=True, timeout=5)
+        shared["text"] = r.stdout[:1 << 20].decode(errors="replace"); tell(sent=" ".join(shared["text"].split())[:80])
+    elif do == "forget": shared["text"] = ""; secret = key(True); link()
+loop = GLib.MainLoop(); GLib.io_add_watch(0, GLib.PRIORITY_DEFAULT, GLib.IOCondition.IN | GLib.IOCondition.HUP, command)
+serve(); GLib.timeout_add_seconds(10, serve); bluetooth(); androids(); GLib.timeout_add_seconds(30, androids)
+try: loop.run()
+except KeyboardInterrupt: pass

@@ -1,0 +1,23 @@
+#!/usr/bin/python3 -I
+"""say <conversation title> <message>: types the message into the terminal where that Claude conversation is open.
+Types nothing unless exactly one window matches and it really has the keyboard."""
+import json, subprocess, sys, time
+title, text = sys.argv[1], " ".join(sys.argv[2].split())
+def ask(what): return json.loads(subprocess.run(["niri", "msg", "--json", what], capture_output=True, text=True).stdout or "null")
+def fail(why): sys.exit(why)
+windows = [w for w in ask("windows") or [] if title and (w["title"] or "").endswith(title)]
+if len(windows) != 1: fail("Open that conversation's tab first" if not windows else "Two windows have that name")
+mine = windows[0]["id"]
+here = lambda: (ask("focused-window") or {}).get("id") == mine
+subprocess.run(["niri", "msg", "action", "focus-window", "--id", str(mine)], stdout=subprocess.DEVNULL)
+end = time.time() + 2
+while not here():
+    if time.time() > end: fail("Its window did not come to the front")
+    time.sleep(0.05)
+time.sleep(0.25)  # the notch gives the keyboard back as it closes
+if not here(): fail("Its window did not stay in front")
+try: typed = subprocess.run(["wtype", "--", text]).returncode == 0
+except FileNotFoundError: fail("wtype is not installed")
+time.sleep(0.15)
+if not typed or not here(): fail("The message was not sent; look at what was typed")
+subprocess.run(["wtype", "-k", "Return"])

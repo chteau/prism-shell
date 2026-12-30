@@ -1,0 +1,5 @@
+// While you focus: everything but the window you work in steps back.
+window-rule {
+    match is-focused=false
+    opacity 0.28
+}

@@ -1,6 +1,6 @@
 QSB = .toolchain/qt/6.10.3/gcc_64/bin/qsb
 
-all: session/icons/Prism/index.theme shell/shaders/glass.frag.qsb shell/shaders/opal.frag.qsb shell/shaders/ripple.frag.qsb tools/fullscreen-watch
+all: session/icons/Prism/index.theme shell/shaders/glass.frag.qsb shell/shaders/opal.frag.qsb shell/shaders/ripple.frag.qsb shell/shaders/prism.frag.qsb shell/shaders/lens.frag.qsb tools/fullscreen-watch
 
 session/icons/Prism/index.theme: tools/make-icons tools/brands.txt
 	tools/make-icons

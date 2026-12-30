@@ -89,7 +89,16 @@ Prism is a session of its own, not a theme: it sits next to KDE Plasma, GNOME or
 | `Super+T` | Terminal |
 | `` Super+` `` (`Super+²` on AZERTY) | Drop-down terminal |
 | `Super+E` | Files |
+| `Super+K` | Claude: every open conversation, what it is doing, and a line to reply |
+| `Super+S` | Shelf: drop files on the notch, drag them out anywhere, make them smaller to send |
+| `Super+D` | Scenes: save what is open, the wallpaper and the sound output under a name, and bring it all back later |
+| `Super+Shift+F` | Focus for 25 minutes: everything but your window goes dark, the time left runs along the notch |
+| `Super+Z` | Lens: a magnifying glass. Click copies a colour, drag measures and copies the text inside |
+| `Super+B` | Phone link |
+| `Space` in Files | Look inside a file without opening it: pictures, video, sound, code, PDF, 3D models |
+| Throw a window at the side of the screen | It comes out of the next one |
 | `Super+L` | Lock |
+| `Super+Shift+N` | Night shift: a dim prism on black screens while the computer keeps working, screenshots included; again to wake up and read what Claude did meanwhile |
 | `Super+Shift+S` or `Print` | Screenshot or video of an area or the whole screen; again to stop a video |
 | `Super+Shift+W` | Wallpaper |
 | `F11` or `Super+Up` | Fill the screen, with a small gap |
@@ -109,7 +118,7 @@ Prism's defaults live in `/opt/prism` and are replaced when you reinstall. Your 
 
 ## What it reads
 
-Everything stays on your machine. The widgets read Claude Code's local history in `~/.claude`, Steam's local files and your projects folder. The GitHub widget asks GitHub through your own `gh` login, and does nothing without one. Clipboard history is kept in memory only and skips what password managers mark as private; some browser extensions do not mark theirs.
+Everything stays on your machine. The widgets read Claude Code's local history in `~/.claude`, Steam's local files and your projects folder. The GitHub widget asks GitHub through your own `gh` login, and does nothing without one. The calendar keeps a week of which windows were open when, in `~/.local/state/prism/days`, readable by you only and without the titles of browser pages. If Counter-Strike 2 is installed, Prism adds a small file to its `cfg` folder that asks the game to report the match to your own computer, for the score on your second screen. Phone link is off until you turn it on in the notch. While it is on, a page on your home network (port 27533, `sudo ufw allow from 192.168.0.0/16 to any port 27533 proto tcp` if your firewall blocks it) lets the phone that scanned the code send files and text, and take what is on the shelf or what you send it. It is not encrypted, so use it on Wi-Fi you trust. iPhone notifications and battery come over Bluetooth, Android's through KDE Connect if you install it. Clipboard history is kept in memory only and skips what password managers mark as private; some browser extensions do not mark theirs.
 
 ## Where things are
 
